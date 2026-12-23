@@ -52,6 +52,12 @@ function acerto(c, pessoas) {
   return { regra: c.divisao === 'renda' && renda > 0 ? 'renda' : 'metade', pct_a: Math.round(parteA * 100), pct_b: 100 - Math.round(parteA * 100), valor: Math.abs(dif), de: dif > 0 ? b.nome : a.nome, para: dif > 0 ? a.nome : b.nome };
 }
 
+/* Gasto acumulado por dia: este mês até hoje e o mês passado inteiro */
+function ritmo(casalId) {
+  const hoje = D.hoje(dom.casal(casalId).fuso); const m = hoje.slice(0, 7); const ant = D.somarMeses(m, -1);
+  const acumula = (x, ate) => { const p = new Map(todos("SELECT data, SUM(valor) t FROM lancamentos WHERE casal_id=? AND tipo='despesa' AND data BETWEEN ? AND ? GROUP BY data", casalId, x + '-01', ate).map((r) => [+r.data.slice(8), r.t])); let s = 0; return Array.from({ length: +ate.slice(8) }, (_, i) => (s += p.get(i + 1) || 0)); };
+  const anterior = acumula(ant, D.diaDoMes(ant, 31)); return { atual: acumula(m, hoje), atual_dias: D.diasNoMes(m), anterior, tem_anterior: anterior[anterior.length - 1] > 0 };
+}
 function historico(casalId, n = 6) {
   const c = dom.casal(casalId); const atual = D.hoje(c.fuso).slice(0, 7); const r = [];
   for (let i = n - 1; i >= 0; i--) {
@@ -119,4 +125,4 @@ function pauta(casalId) {
   const pergunta = d && /^(alta|lim|vermelho|miudos)/.test(d.chave) ? 'O que cada um topa segurar na próxima semana?' : ms.length ? `Quanto dá para guardar para ${ms[0].nome} na próxima semana?` : 'Qual é o primeiro sonho que vocês querem pagar à vista?';
   return { semana: seg, feita: !!um('SELECT 1 FROM conversas_casal WHERE casal_id=? AND semana=?', casalId, seg), anterior: antes || null, bom, atencao: d ? { titulo: d.titulo, texto: d.texto } : { titulo: 'Nada fora do normal', texto: 'Sem ponto de atenção nesta semana.' }, proximas: venc.slice(0, 5), pergunta, combinados: todos('SELECT * FROM combinados WHERE casal_id=? AND semana=? ORDER BY id', casalId, seg) };
 }
-module.exports = { lancs, soma, porCategoria, mes, historico, parcelas, dicas, pauta, acerto };
+module.exports = { ritmo, lancs, soma, porCategoria, mes, historico, parcelas, dicas, pauta, acerto };
