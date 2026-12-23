@@ -1,0 +1,56 @@
+# Assessor a Dois
+
+Assessor financeiro para casais no WhatsApp. O casal conta os gastos por texto, áudio ou foto; o sistema organiza, avisa, sugere e mostra tudo num painel.
+
+Node 22 sem dependências, banco SQLite embutido, uma imagem só (amd64 e arm64). Mesmo padrão do WTA Forms.
+
+## 1. Domínio
+Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
+
+## 2. GitHub
+1. Crie o repositório **assessor-a-dois** em github.com/gilsonalvesgwta. **Deixe privado**, se quiser: só a imagem precisa ser pública.
+2. Envie os arquivos desta pasta para a branch `main` (inclusive `.github`).
+3. Em **Actions**, espere "Testes e imagem" ficar verde.
+4. Na primeira vez: `github.com/users/gilsonalvesgwta/packages/container/assessor-a-dois/settings` → **Change visibility → Public**.
+
+## 3. Portainer
+**Stacks → Add stack**, nome **adois**, cole `deploy/stack-portainer.yml` e preencha:
+
+| Variável | Valor |
+|---|---|
+| `SEGREDO_APP` | resultado de `openssl rand -hex 32` (guarde uma cópia) |
+| `ADMIN_EMAIL` | seu e-mail de login |
+| `ADMIN_SENHA` | sua senha, com 8 caracteres ou mais |
+
+Para atualizar depois: **Update the stack** com **Re-pull image** marcado.
+
+## 4. Configurar em https://adois.wtatech.com.br/admin
+1. **Produto e e-mail**: número do WhatsApp do assessor e nome do produto.
+2. **WhatsApp**: endereço e chave da Evolution → Salvar → **Gerar QR code** → ler com o celular do número do assessor. Use um número só para isso.
+3. **Inteligência artificial**: chave da OpenAI → Salvar → **Testar a IA**.
+4. **Casais → Novo casal**: cadastre você, com o seu número, e teste.
+5. **Vendas**: copie o endereço para o webhook do produto na Greenn e informe o ID do produto.
+
+### API oficial da Meta
+Em **WhatsApp**, escolha "API oficial da Meta" e preencha ID do número, token permanente e chave secreta do app. Cole o endereço e o token de verificação no app da Meta e assine o campo `messages`. Para avisos depois de 24 horas sem conversa, aprove um modelo de **utilidade** em português chamado `aviso_assessor`:
+
+> Oi, {{1}}! Aviso do seu organizador financeiro: {{2}} Responda por aqui para ver os detalhes.
+
+O app da Meta tem um webhook só por número/conta. Se for usar o mesmo app do CRM, configure o endereço deste sistema como webhook alternativo da conta (WABA) ou do número, sem trocar o do CRM.
+
+## O que o sistema faz
+- **Anotar**: texto, áudio, foto de cupom, comprovante, extrato ou fatura (PDF, foto, OFX, CSV). Vários gastos na mesma mensagem, parcelas, datas, correção ("era 45") e desfazer.
+- **Casal**: convite por link, quem pagou o quê, divisão pela renda ou metade, gasto particular (o par vê o valor, nunca o detalhe), aviso de gasto lançado pelos dois.
+- **Contas fixas**: mensais, semanais e anuais, aviso antes, no dia e depois.
+- **Quanto ainda dá para gastar**: entradas menos gastos, contas, parcelas e sonhos, com valor por dia.
+- **Sonhos**, **limites**, **lembretes**, **sugestões** com número e **pauta semanal** de 10 minutos.
+- **Relatórios**: domingo, dia 1º, painel, PDF, planilha e e-mail.
+- **Administração**: casais, conexão, IA e custo por casal, Greenn, e-mail, registros e cópia de segurança. O administrador não vê os lançamentos na tela.
+
+## Segurança e dados
+- Chaves e senhas cifradas no banco (AES-256). Cópia diária em `/data/copias`, 7 dias; baixe também pela Visão geral.
+- Fotos e áudios não são guardados. Textos da conversa ficam 90 dias.
+- O casal baixa ou apaga tudo sozinho em Ajustes.
+
+## Testar no computador
+`npm test` roda os testes. `npm run demo` abre um casal de exemplo em http://localhost:3000 (o link de entrada aparece no terminal).

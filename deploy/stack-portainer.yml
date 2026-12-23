@@ -1,0 +1,52 @@
+# Assessor a Dois: stack para Portainer (Docker Swarm + Traefik), no mesmo padrão do WTA Forms.
+# Não publica nenhuma porta na VPS e não mexe em nenhuma outra stack.
+#
+# Portainer: Stacks → Add stack → nome "adois" → cole este arquivo → em "Environment variables":
+#   SEGREDO_APP     = texto aleatório longo (openssl rand -hex 32). Guarde: sem ele as chaves salvas no painel não abrem
+#   ADMIN_EMAIL     = seu e-mail de login na administração
+#   ADMIN_SENHA     = sua senha (mínimo 8 caracteres)
+version: "3.8"
+
+services:
+  app:
+    image: ${IMAGEM:-ghcr.io/gilsonalvesgwta/assessor-a-dois:latest}
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+      - TZ=America/Sao_Paulo
+      - PUBLIC_URL=https://${DOMINIO:-adois.wtatech.com.br}
+      - APP_SECRET=${SEGREDO_APP}
+      - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - ADMIN_PASSWORD=${ADMIN_SENHA}
+    volumes:
+      - dados:/data
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1 # sempre 1: o banco é um arquivo só
+      update_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+        delay: 10s
+      resources:
+        limits:
+          memory: ${LIMITE_MEMORIA:-512M}
+      labels:
+        - traefik.enable=true
+        - traefik.docker.network=${REDE_TRAEFIK:-Wtatechor3Net}
+        - traefik.http.routers.adois.rule=Host(`${DOMINIO:-adois.wtatech.com.br}`)
+        - traefik.http.routers.adois.entrypoints=${ENTRADA_TRAEFIK:-websecure}
+        - traefik.http.routers.adois.tls=true
+        - traefik.http.routers.adois.tls.certresolver=${RESOLVEDOR_TLS:-letsencryptresolver}
+        - traefik.http.routers.adois.service=adois
+        - traefik.http.services.adois.loadbalancer.server.port=3000
+
+volumes:
+  dados:
+
+networks:
+  traefik:
+    external: true
+    name: ${REDE_TRAEFIK:-Wtatechor3Net}

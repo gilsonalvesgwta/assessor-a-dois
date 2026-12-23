@@ -1,0 +1,82 @@
+name: Testes e imagem
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  testes:
+    name: Testes automáticos
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Rodar testes (conversa, contas, privacidade, WhatsApp, IA, vendas)
+        run: npm test
+
+  imagem:
+    name: Imagem amd64 + arm64
+    needs: testes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versão
+        id: v
+        run: echo "versao=$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Construir imagem de teste (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: adois:teste
+
+      - name: Teste da imagem (saúde, painel e administração)
+        run: |
+          set -e
+          docker run -d --name adois -e APP_SECRET=ci-segredo-bem-comprido-123 -e ADMIN_EMAIL=ci@teste.com -e ADMIN_PASSWORD=ci-senha-123 -p 3000:3000 adois:teste
+          for i in $(seq 1 30); do curl -fs localhost:3000/health && break; sleep 1; done; curl -fs localhost:3000/health
+          curl -fs localhost:3000/ | grep -q "Assessor a Dois"
+          curl -fs -c c.txt -H 'Content-Type: application/json' -d '{"email":"ci@teste.com","senha":"ci-senha-123"}' localhost:3000/api/admin/entrar
+          curl -fs -b c.txt localhost:3000/api/admin/visao | grep -q '"casais":0'
+          docker logs adois
+
+      - name: Publicar imagem (amd64 + arm64)
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ steps.v.outputs.versao }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=Assessor a Dois - assessor financeiro para casais no WhatsApp
+
+      - name: Imagem pública? (a VPS baixa sem login)
+        if: github.event_name != 'pull_request'
+        run: |
+          docker logout ghcr.io
+          if docker manifest inspect ghcr.io/${{ github.repository }}:latest > /dev/null; then
+            echo "Imagem pública: a VPS baixa sem login." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Imagem privada. Torne pública em github.com/users/${{ github.repository_owner }}/packages/container/assessor-a-dois/settings"
+          fi

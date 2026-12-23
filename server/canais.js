@@ -1,0 +1,94 @@
+/* WhatsApp: Evolution API (QR code) ou API oficial da Meta. A resposta passa por uma fila com novas tentativas. */
+const { um, todos, rodar, cfg, registrar, agoraSql } = require('./db');
+const { igual, hmac, derivar } = require('./cripto');
+const { canonico } = require('./telefone');
+const rede = { fetch: (...a) => fetch(...a) };
+const MAX = 15 * 1024 * 1024;
+
+async function chamar(url, op = {}) {
+  const r = await rede.fetch(url, { ...op, signal: AbortSignal.timeout(30000) }); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
+  if (!r.ok) throw new Error(`${r.status} ${(j && (j.error?.message || j.response?.message || j.message)) ? JSON.stringify(j.error?.message || j.response?.message || j.message) : t.slice(0, 200)}`);
+  return j;
+}
+/* ---- Evolution ---- */
+const evo = (caminho, corpo, metodo) => { const base = cfg('evolution_url').replace(/\/+$/, ''); if (!base || !cfg('evolution_chave')) throw new Error('Preencha o endereço e a chave da Evolution.'); return chamar(base + caminho, { method: metodo || (corpo ? 'POST' : 'GET'), headers: { apikey: cfg('evolution_chave'), 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined }); };
+const inst = () => encodeURIComponent(cfg('evolution_instancia'));
+const segredoEvolution = () => derivar('webhook-evolution');
+const webhookEvolution = () => ({ enabled: true, url: `${process.env.PUBLIC_URL || 'http://localhost:3000'}/webhook/evolution/${segredoEvolution()}`, byEvents: false, base64: false, events: ['MESSAGES_UPSERT', 'CONNECTION_UPDATE'] });
+async function conectarEvolution() {
+  try { await evo(`/instance/connectionState/${inst()}`); await evo(`/webhook/set/${inst()}`, { webhook: webhookEvolution() }); }
+  catch (e) { if (!/^404/.test(e.message)) throw e; await evo('/instance/create', { instanceName: cfg('evolution_instancia'), integration: 'WHATSAPP-BAILEYS', qrcode: false, groupsIgnore: true, rejectCall: true, msgCall: 'Eu só converso por mensagem. Me mande um texto ou áudio.', webhook: webhookEvolution() }); }
+  const s = await situacao(); if (s.conectado) return s;
+  const q = await evo(`/instance/connect/${inst()}`); return { conectado: false, qr: q.base64 || (q.qrcode && q.qrcode.base64) || null, codigo: q.pairingCode || null };
+}
+async function situacao() {
+  if (cfg('canal') === 'meta') { if (!cfg('meta_token') || !cfg('meta_phone_id')) return { conectado: false, motivo: 'Preencha o token e o ID do número.' }; const j = await chamar(`https://graph.facebook.com/${cfg('meta_versao')}/${cfg('meta_phone_id')}?fields=display_phone_number,verified_name,quality_rating`, { headers: { Authorization: `Bearer ${cfg('meta_token')}` } }); return { conectado: true, numero: j.display_phone_number, nome: j.verified_name, qualidade: j.quality_rating }; }
+  const j = await evo(`/instance/connectionState/${inst()}`); const st = (j.instance && j.instance.state) || j.state; return { conectado: st === 'open', estado: st };
+}
+/* Lê o aviso da Evolution e devolve mensagens no formato do assessor */
+function lerEvolution(corpo) {
+  if (!/messages[._]upsert/i.test(corpo.event || '')) return [];
+  if (corpo.instance && corpo.instance !== cfg('evolution_instancia')) return [];
+  return [].concat(corpo.data || []).map((d) => {
+    const k = d.key || {}; const jid = k.remoteJid || ''; if (k.fromMe || /@(g\.us|broadcast|newsletter)/.test(jid)) return null;
+    const real = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || d.senderPn || '') : jid; if (!real) { registrar('erro', 'WhatsApp', 'Mensagem sem número (só o código @lid). Atualize a Evolution.'); return null; }
+    let msg = d.message || {}; msg = msg.ephemeralMessage?.message || msg.viewOnceMessageV2?.message || msg.documentWithCaptionMessage?.message || msg;
+    const base = { canal: 'evolution', telefone: real, destino: canonico(real), nome: d.pushName, externo: k.id ? `evo:${k.id}` : null };
+    if (msg.audioMessage || msg.imageMessage || msg.documentMessage) {
+      const x = msg.audioMessage || msg.imageMessage || msg.documentMessage; const tipo = msg.audioMessage ? 'audio' : msg.imageMessage ? 'imagem' : 'documento';
+      if (+(x.fileLength?.low ?? x.fileLength ?? 0) > MAX) return { ...base, tipo: 'texto', texto: '[arquivo grande demais]' };
+      return { ...base, tipo, texto: x.caption || '', baixar: async () => { let b64 = msg.base64 || d.base64; let mime = x.mimetype; if (!b64) { const j = await evo(`/chat/getBase64FromMediaMessage/${inst()}`, { message: { key: { id: k.id } }, convertToMp4: false }); b64 = j.base64; mime = j.mimetype || mime; } return { buffer: Buffer.from(b64, 'base64'), mime: mime || '', nome: x.fileName, segundos: x.seconds }; } };
+    }
+    const texto = msg.conversation || msg.extendedTextMessage?.text || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title; return texto ? { ...base, tipo: 'texto', texto } : null;
+  }).filter(Boolean);
+}
+/* ---- Meta ---- */
+const tokenVerificacao = () => derivar('verificacao-meta').slice(0, 24);
+function assinaturaMeta(raw, cab) { const s = cfg('meta_app_secret'); return !!s && !!cab && igual(cab, 'sha256=' + hmac(s, raw)); }
+function lerMeta(corpo) {
+  const r = [];
+  for (const e of corpo.entry || []) for (const ch of e.changes || []) {
+    const v = ch.value || {}; if (v.metadata && v.metadata.phone_number_id !== cfg('meta_phone_id')) continue;
+    for (const s of v.statuses || []) if (s.status === 'failed') registrar('erro', 'WhatsApp', `Meta não entregou: ${s.errors?.[0]?.title || ''} ${s.errors?.[0]?.message || ''}`);
+    for (const m of v.messages || []) {
+      const base = { canal: 'meta', telefone: m.from, destino: m.from, nome: v.contacts?.[0]?.profile?.name, externo: `meta:${m.id}` }; const x = m.audio || m.image || m.document;
+      if (x) r.push({ ...base, tipo: m.audio ? 'audio' : m.image ? 'imagem' : 'documento', texto: x.caption || '', baixar: async () => { const h = { Authorization: `Bearer ${cfg('meta_token')}` }; const i = await chamar(`https://graph.facebook.com/${cfg('meta_versao')}/${x.id}`, { headers: h }); if (i.file_size > MAX) throw new Error('arquivo grande demais'); const a = await rede.fetch(i.url, { headers: h, signal: AbortSignal.timeout(30000) }); if (!a.ok) throw new Error(`mídia ${a.status}`); return { buffer: Buffer.from(await a.arrayBuffer()), mime: i.mime_type || x.mime_type, nome: x.filename }; } });
+      else { const texto = m.text?.body || m.button?.text || m.interactive?.button_reply?.title; if (texto) r.push({ ...base, tipo: 'texto', texto }); }
+    }
+  }
+  return r;
+}
+/* ---- envio ---- */
+async function enviarAgora(telefone, texto, membro) {
+  const destino = (membro && membro.canal === cfg('canal') && membro.destino) || telefone;
+  if (cfg('canal') === 'meta') {
+    if (!cfg('meta_token') || !cfg('meta_phone_id')) throw new Error('API oficial sem token ou ID do número.');
+    const aberta = !membro || (membro.ultima_entrada && membro.ultima_entrada > agoraSql(-23.9 * 3600));
+    // fora das 24 h a Meta só aceita modelo aprovado: {{1}} nome, {{2}} aviso em uma linha
+    const corpo = aberta ? { type: 'text', text: { body: texto.slice(0, 4096), preview_url: false } } : { type: 'template', template: { name: cfg('meta_modelo'), language: { code: cfg('meta_idioma') }, components: [{ type: 'body', parameters: [{ type: 'text', text: membro.nome }, { type: 'text', text: texto.replace(/\*/g, '').replace(/\s*\n+\s*/g, ' | ').replace(/\s{2,}/g, ' ').slice(0, 900) }] }] } };
+    return chamar(`https://graph.facebook.com/${cfg('meta_versao')}/${cfg('meta_phone_id')}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${cfg('meta_token')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messaging_product: 'whatsapp', to: destino, ...corpo }) });
+  }
+  return evo(`/message/sendText/${inst()}`, { number: destino, text: texto, linkPreview: false });
+}
+function enfileirar(membro, texto, telefone) {
+  const tel = telefone || (membro && membro.telefone); if (!tel || !texto) return;
+  rodar('INSERT INTO fila(membro_id,telefone,texto) VALUES(?,?,?)', membro ? membro.id : null, tel, texto); setImmediate(processarFila);
+}
+let ocupado = false;
+async function processarFila() {
+  if (ocupado) return; ocupado = true;
+  try {
+    for (;;) {
+      const x = um("SELECT * FROM fila WHERE situacao='fila' AND proxima<=datetime('now') ORDER BY id LIMIT 1"); if (!x) break;
+      const m = x.membro_id ? um('SELECT * FROM membros WHERE id=?', x.membro_id) : null;
+      try { await enviarAgora(x.telefone, x.texto, m); rodar("UPDATE fila SET situacao='enviada', texto='', erro=NULL WHERE id=?", x.id); }
+      catch (e) { const n = x.tentativas + 1; const fim = n >= 5; rodar('UPDATE fila SET tentativas=?, situacao=?, erro=?, proxima=? WHERE id=?', n, fim ? 'falhou' : 'fila', e.message.slice(0, 300), agoraSql([10, 60, 300, 1200][n - 1] || 0), x.id); if (n === 1 || fim) registrar('erro', 'WhatsApp', `Envio falhou (tentativa ${n}): ${e.message}`); }
+      if (cfg('canal') === 'evolution') await new Promise((ok) => setTimeout(ok, process.env.SILENCIO ? 0 : 700 + Math.random() * 900));
+    }
+  } finally { ocupado = false; }
+}
+async function tratar(mensagens) {
+  const { receber } = require('./assessor');
+  for (const msg of mensagens) receber(msg).then((r) => { if (r && r.texto) enfileirar(r.membro || null, r.texto, r.telefone); }).catch((e) => registrar('erro', 'conversa', e.stack || e.message));
+}
+module.exports = { rede, conectarEvolution, situacao, lerEvolution, lerMeta, assinaturaMeta, tokenVerificacao, segredoEvolution, enviarAgora, enfileirar, processarFila, tratar };

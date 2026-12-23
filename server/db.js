@@ -1,0 +1,113 @@
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('fs'); const path = require('path');
+const { cifrar, decifrar } = require('./cripto');
+const DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'dados');
+if (DIR !== ':memory:') fs.mkdirSync(DIR, { recursive: true });
+const ARQ = DIR === ':memory:' ? ':memory:' : path.join(DIR, 'assessor.db');
+const db = new DatabaseSync(ARQ);
+db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;');
+
+const MIGRACOES = [`
+CREATE TABLE config (chave TEXT PRIMARY KEY, valor TEXT);
+CREATE TABLE casais (
+  id INTEGER PRIMARY KEY, nome TEXT NOT NULL, moeda TEXT NOT NULL DEFAULT 'BRL', fuso TEXT NOT NULL DEFAULT 'America/Sao_Paulo',
+  divisao TEXT NOT NULL DEFAULT 'renda', status TEXT NOT NULL DEFAULT 'ativo', acesso_ate TEXT, origem TEXT NOT NULL DEFAULT 'manual',
+  guardar INTEGER NOT NULL DEFAULT 0, convite TEXT UNIQUE,
+  avisos TEXT NOT NULL DEFAULT '{"contas":true,"semanal":true,"mensal":true,"incentivo":true,"hora":8}',
+  criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE membros (
+  id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, lugar INTEGER NOT NULL DEFAULT 1,
+  nome TEXT NOT NULL, telefone TEXT UNIQUE, email TEXT, etapa TEXT, ultima_entrada TEXT, canal TEXT, destino TEXT,
+  criado TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(casal_id, lugar));
+CREATE INDEX i_membros_email ON membros(email);
+CREATE TABLE categorias (
+  id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, chave TEXT, nome TEXT NOT NULL, icone TEXT NOT NULL DEFAULT 'outros',
+  tipo TEXT NOT NULL DEFAULT 'despesa', essencial INTEGER NOT NULL DEFAULT 0, limite INTEGER, UNIQUE(casal_id, nome));
+CREATE TABLE aprendizado (casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, termo TEXT NOT NULL, categoria_id INTEGER NOT NULL REFERENCES categorias(id) ON DELETE CASCADE, PRIMARY KEY(casal_id, termo));
+CREATE TABLE contas (
+  id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, tipo TEXT NOT NULL DEFAULT 'despesa', nome TEXT NOT NULL,
+  valor INTEGER NOT NULL, frequencia TEXT NOT NULL DEFAULT 'mensal', dia INTEGER NOT NULL, mes INTEGER, categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL,
+  membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL, avisar INTEGER NOT NULL DEFAULT 3, inicio TEXT NOT NULL, fim TEXT, ativa INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX i_contas ON contas(casal_id, ativa);
+CREATE TABLE lancamentos (
+  id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL,
+  tipo TEXT NOT NULL CHECK(tipo IN ('despesa','receita')), valor INTEGER NOT NULL CHECK(valor > 0), descricao TEXT NOT NULL, categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL,
+  data TEXT NOT NULL, forma TEXT, particular INTEGER NOT NULL DEFAULT 0, grupo TEXT, parcela INTEGER, parcelas INTEGER, conta_id INTEGER REFERENCES contas(id) ON DELETE SET NULL,
+  competencia TEXT, origem TEXT NOT NULL DEFAULT 'texto', lote TEXT NOT NULL, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX i_lanc ON lancamentos(casal_id, data);
+CREATE UNIQUE INDEX u_conta_paga ON lancamentos(conta_id, competencia) WHERE conta_id IS NOT NULL;
+CREATE TABLE metas (
+  id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, nome TEXT NOT NULL, icone TEXT NOT NULL DEFAULT 'metas', alvo INTEGER NOT NULL,
+  prazo TEXT, ativa INTEGER NOT NULL DEFAULT 1, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE aportes (id INTEGER PRIMARY KEY, meta_id INTEGER NOT NULL REFERENCES metas(id) ON DELETE CASCADE, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL, valor INTEGER NOT NULL, data TEXT NOT NULL, lote TEXT);
+CREATE TABLE lembretes (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, texto TEXT NOT NULL, quando TEXT NOT NULL, enviado INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX i_lembretes ON lembretes(enviado, quando);
+CREATE TABLE combinados (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, semana TEXT NOT NULL, texto TEXT NOT NULL, cumprido INTEGER, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE conversas_casal (casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, semana TEXT NOT NULL, feita TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(casal_id, semana));
+CREATE TABLE mensagens (
+  id INTEGER PRIMARY KEY, casal_id INTEGER REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER REFERENCES membros(id) ON DELETE CASCADE, telefone TEXT, canal TEXT NOT NULL,
+  direcao TEXT NOT NULL, tipo TEXT NOT NULL DEFAULT 'texto', texto TEXT, externo TEXT UNIQUE, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX i_msg ON mensagens(membro_id, id);
+CREATE TABLE pendencias (membro_id INTEGER PRIMARY KEY REFERENCES membros(id) ON DELETE CASCADE, tipo TEXT NOT NULL, dados TEXT NOT NULL, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE fila (id INTEGER PRIMARY KEY, membro_id INTEGER REFERENCES membros(id) ON DELETE CASCADE, telefone TEXT NOT NULL, texto TEXT NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, proxima TEXT NOT NULL DEFAULT (datetime('now')), situacao TEXT NOT NULL DEFAULT 'fila', erro TEXT, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX i_fila ON fila(situacao, proxima);
+CREATE TABLE avisos_enviados (chave TEXT PRIMARY KEY, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE sessoes (hash TEXT PRIMARY KEY, membro_id INTEGER REFERENCES membros(id) ON DELETE CASCADE, admin INTEGER NOT NULL DEFAULT 0, expira TEXT NOT NULL);
+CREATE TABLE acessos (hash TEXT PRIMARY KEY, membro_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, tipo TEXT NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, expira TEXT NOT NULL);
+CREATE TABLE uso_ia (id INTEGER PRIMARY KEY, casal_id INTEGER REFERENCES casais(id) ON DELETE SET NULL, tipo TEXT NOT NULL, modelo TEXT, entrada INTEGER DEFAULT 0, saida INTEGER DEFAULT 0, segundos REAL DEFAULT 0, custo_usd REAL DEFAULT 0, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX i_uso ON uso_ia(casal_id, criado);
+CREATE TABLE vendas (id INTEGER PRIMARY KEY, chave TEXT UNIQUE, tipo TEXT, status TEXT, email TEXT, telefone TEXT, resultado TEXT, corpo TEXT, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE registros (id INTEGER PRIMARY KEY, nivel TEXT NOT NULL, onde TEXT NOT NULL, texto TEXT NOT NULL, criado TEXT NOT NULL DEFAULT (datetime('now')));
+`];
+let versao = db.prepare('PRAGMA user_version').get().user_version;
+for (; versao < MIGRACOES.length; versao++) {
+  db.exec('BEGIN'); try { db.exec(MIGRACOES[versao]); db.exec(`PRAGMA user_version=${versao + 1}`); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+const cache = new Map();
+const prep = (sql) => { let s = cache.get(sql); if (!s) { s = db.prepare(sql); cache.set(sql, s); } return s; };
+const um = (sql, ...p) => prep(sql).get(...p);
+const todos = (sql, ...p) => prep(sql).all(...p);
+const rodar = (sql, ...p) => prep(sql).run(...p);
+let nivel = 0;
+function transacao(fn) {
+  if (nivel) return fn();
+  db.exec('BEGIN IMMEDIATE'); nivel++;
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } finally { nivel--; }
+}
+
+const SECRETAS = new Set(['ia_chave', 'evolution_chave', 'meta_token', 'meta_app_secret', 'smtp_senha']);
+const PADRAO = {
+  produto_nome: 'Assessor a Dois', assistente_nome: 'Duda', link_venda: '', suporte: '', whatsapp_numero: '',
+  canal: 'evolution', evolution_url: '', evolution_instancia: 'assessor-a-dois', meta_phone_id: '', meta_versao: 'v24.0', meta_modelo: 'aviso_assessor', meta_idioma: 'pt_BR',
+  ia_url: 'https://api.openai.com/v1', ia_modelo: 'gpt-5.6-luna', ia_audio: 'gpt-transcribe', ia_preco_entrada: '0.20', ia_preco_saida: '1.20', ia_preco_minuto: '0.0045', ia_limite_dia: '80',
+  greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
+  smtp_servidor: 'smtp.hostinger.com', smtp_porta: '465', smtp_usuario: '', smtp_remetente: '',
+};
+function cfg(chave) {
+  const l = um('SELECT valor FROM config WHERE chave=?', chave);
+  if (!l) return PADRAO[chave] ?? '';
+  return SECRETAS.has(chave) ? (decifrar(l.valor) || '') : l.valor;
+}
+function gravarCfg(chave, valor) {
+  if (!(chave in PADRAO) && !SECRETAS.has(chave)) return;
+  const v = SECRETAS.has(chave) ? cifrar(valor) : String(valor);
+  rodar('INSERT INTO config(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor', chave, v);
+}
+function registrar(nivelTxt, onde, texto) {
+  rodar('INSERT INTO registros(nivel,onde,texto) VALUES(?,?,?)', nivelTxt, onde, String(texto).slice(0, 600));
+  if (nivelTxt === 'erro' && !process.env.SILENCIO) console.error(`[${onde}] ${texto}`);
+}
+const agoraSql = (seg = 0) => new Date(Date.now() + seg * 1000).toISOString().slice(0, 19).replace('T', ' ');
+
+/* Cópia diária consistente, guarda as 7 últimas */
+function copiar() {
+  if (DIR === ':memory:') return null;
+  const pasta = path.join(DIR, 'copias'); fs.mkdirSync(pasta, { recursive: true });
+  const destino = path.join(pasta, `assessor-${new Date().toISOString().slice(0, 10)}.db`);
+  if (fs.existsSync(destino)) fs.unlinkSync(destino);
+  db.exec(`VACUUM INTO '${destino.replace(/'/g, "''")}'`);
+  fs.readdirSync(pasta).filter((f) => f.endsWith('.db')).sort().slice(0, -7).forEach((f) => fs.unlinkSync(path.join(pasta, f)));
+  return destino;
+}
+module.exports = { db, um, todos, rodar, transacao, cfg, gravarCfg, registrar, agoraSql, copiar, SECRETAS, PADRAO };
