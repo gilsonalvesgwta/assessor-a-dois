@@ -8,13 +8,14 @@ const D = require('./datas');
 
 class Erro extends Error { constructor(m, status = 422) { super(m); this.status = status; } }
 
+const arrumarNome = (n) => (n.length > 1 && n === n.toUpperCase() ? n[0] + n.slice(1).toLowerCase() : n);
 function criarCasal({ nome, telefone, email, moeda = 'BRL', fuso = 'America/Sao_Paulo', origem = 'manual', acesso_ate = null }) {
   const tel = telefone ? canonico(telefone) : null;
   if (telefone && !tel) throw new Erro('WhatsApp inválido. Use DDD e número, ou +1 para os Estados Unidos.');
   if (tel && um('SELECT 1 FROM membros WHERE telefone=?', tel)) throw new Erro('Esse WhatsApp já está em uso por outro casal.');
   return transacao(() => {
-    const primeiro = (nome || 'Você').trim().split(/\s+/)[0];
-    const id = Number(rodar('INSERT INTO casais(nome,moeda,fuso,origem,acesso_ate,convite) VALUES(?,?,?,?,?,?)', nome || primeiro, moeda, fuso, origem, acesso_ate, codigo(8)).lastInsertRowid);
+    const primeiro = arrumarNome((nome || 'Você').trim().split(/\s+/)[0]);
+    const id = Number(rodar('INSERT INTO casais(nome,moeda,fuso,origem,acesso_ate,convite) VALUES(?,?,?,?,?,?)', primeiro, moeda, fuso, origem, acesso_ate, codigo(8)).lastInsertRowid);
     for (const c of CATEGORIAS) rodar('INSERT INTO categorias(casal_id,chave,nome,icone,tipo,essencial) VALUES(?,?,?,?,?,?)', id, c.chave, c.nome, c.icone, c.tipo, c.essencial);
     rodar('INSERT INTO membros(casal_id,lugar,nome,telefone,email,etapa) VALUES(?,?,?,?,?,?)', id, 1, primeiro, tel, email ? email.trim().toLowerCase() : null, 'inicio');
     return casal(id);
@@ -33,7 +34,7 @@ function entrarNoCasal(convite, telefone, nome) {
   if (membros(c.id).length >= 2) throw new Erro('Esse casal já está completo.');
   const tel = canonico(telefone);
   if (um('SELECT 1 FROM membros WHERE telefone=?', tel)) throw new Erro('Esse número já participa de um casal.');
-  const id = Number(rodar('INSERT INTO membros(casal_id,lugar,nome,telefone) VALUES(?,?,?,?)', c.id, 2, (nome || 'Seu par').split(/\s+/)[0].slice(0, 30), tel).lastInsertRowid);
+  const id = Number(rodar('INSERT INTO membros(casal_id,lugar,nome,telefone) VALUES(?,?,?,?)', c.id, 2, arrumarNome((nome || 'Seu par').split(/\s+/)[0].slice(0, 30)), tel).lastInsertRowid);
   rodar('UPDATE casais SET convite=? WHERE id=?', codigo(8), c.id); // convite vale uma vez
   atualizarNomeCasal(c.id);
   return membro(id);
@@ -51,7 +52,7 @@ function contexto(m) {
   const c = casal(m.casal_id);
   return {
     casal: c, membro: m, hoje: D.hoje(c.fuso), moeda: c.moeda,
-    contas: todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1', c.id), metas: todos('SELECT * FROM metas WHERE casal_id=? AND ativa=1', c.id),
+    contas: todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1', c.id).filter((k) => k.frequencia !== 'unica' || !contaPaga(k.id)), metas: todos('SELECT * FROM metas WHERE casal_id=? AND ativa=1', c.id),
     proprias: categorias(c.id), aprendizado: todos('SELECT * FROM aprendizado WHERE casal_id=?', c.id),
   };
 }
@@ -80,6 +81,7 @@ function lancar(m, itens, origem = 'texto', lote = novoLote()) {
 
 /* Datas em que cada conta fixa cai dentro do período */
 function datasDaConta(k, de, ate) {
+  if (k.frequencia === 'unica') return k.inicio >= de && k.inicio <= ate ? [k.inicio] : [];
   const r = [];
   if (k.frequencia === 'semanal') {
     let d = D.somarDias(de, (k.dia - D.diaSemana(de) + 7) % 7);
@@ -101,9 +103,10 @@ function ocorrencias(casalId, de, ate, tipo = null) {
   }
   return r.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.nome.localeCompare(b.nome)));
 }
+const contaPaga = (id) => !!um('SELECT 1 FROM lancamentos WHERE conta_id=? LIMIT 1', id);
 function criarConta(m, i) {
-  const c = casal(m.casal_id); const f = ['mensal', 'semanal', 'anual'].includes(i.frequencia) ? i.frequencia : 'mensal';
-  const nome = String(i.nome || '').trim().slice(0, 60); const dia = Number(i.dia);
+  const c = casal(m.casal_id); const f = ['mensal', 'semanal', 'anual', 'unica'].includes(i.frequencia) ? i.frequencia : 'mensal';
+  const nome = String(i.nome || '').trim().slice(0, 60); const vence = f === 'unica' ? (D.valida(i.data) ? i.data : D.diaDoMes(D.hoje(c.fuso).slice(0, 7), 31)) : null; const dia = vence ? +vence.slice(8) : Number(i.dia);
   if (!nome) throw new Erro('Dê um nome para a conta.');
   if (!Number.isInteger(i.valor) || i.valor <= 0) throw new Erro('Informe o valor da conta.');
   if (!Number.isInteger(dia) || dia < (f === 'semanal' ? 0 : 1) || dia > (f === 'semanal' ? 6 : 31)) throw new Erro('Informe o dia da conta.');
@@ -111,17 +114,17 @@ function criarConta(m, i) {
   const tipo = i.tipo === 'receita' ? 'receita' : 'despesa'; const hoje = D.hoje(c.fuso);
   const cat = i.categoria_id ? resolverCategoria(c.id, { id: i.categoria_id }, tipo) : resolverCategoria(c.id, i.categoria || (tipo === 'receita' ? { chave: 'salario' } : null), tipo);
   // mesma conta cadastrada de novo: atualiza em vez de duplicar
-  const igual = todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia=?', c.id, tipo, f).find((k) => semAcento(k.nome) === semAcento(nome) && (tipo === 'despesa' || k.membro_id === m.id));
-  if (igual) { rodar('UPDATE contas SET valor=?, dia=?, mes=? WHERE id=?', i.valor, dia, i.mes || null, igual.id); return { ...igual, valor: i.valor, dia, atualizada: true }; }
-  const inicio = f === 'mensal' ? hoje.slice(0, 7) + '-01' : hoje;
+  const igual = todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia=?', c.id, tipo, f).filter((k) => f !== 'unica' || !contaPaga(k.id)).find((k) => semAcento(k.nome) === semAcento(nome) && (tipo === 'despesa' || k.membro_id === m.id));
+  if (igual) { rodar('UPDATE contas SET valor=?, dia=?, mes=? WHERE id=?', i.valor, dia, i.mes || null, igual.id); if (vence && i.data) rodar('UPDATE contas SET inicio=? WHERE id=?', vence, igual.id); return { ...igual, valor: i.valor, dia, inicio: vence && i.data ? vence : igual.inicio, atualizada: true }; }
+  const inicio = vence || (f === 'mensal' ? hoje.slice(0, 7) + '-01' : hoje);
   const dono = i.membro_id === null ? null : (i.membro_id || (tipo === 'receita' ? m.id : null));
-  const id = Number(rodar('INSERT INTO contas(casal_id,tipo,nome,valor,frequencia,dia,mes,categoria_id,membro_id,avisar,inicio) VALUES(?,?,?,?,?,?,?,?,?,?,?)', c.id, tipo, nome, i.valor, f, dia, f === 'anual' ? i.mes : null, cat.id, dono, Number.isInteger(i.avisar) ? i.avisar : 3, i.inicio || inicio).lastInsertRowid);
+  const id = Number(rodar('INSERT INTO contas(casal_id,tipo,nome,valor,frequencia,dia,mes,categoria_id,membro_id,avisar,inicio) VALUES(?,?,?,?,?,?,?,?,?,?,?)', c.id, tipo, nome, i.valor, f, dia, f === 'anual' ? i.mes : null, cat.id, dono, Number.isInteger(i.avisar) ? i.avisar : 3, (f !== 'unica' && i.inicio) || inicio).lastInsertRowid);
   return um('SELECT * FROM contas WHERE id=?', id);
 }
 function pagarConta(m, contaId, { valor, competencia, origem = 'texto' } = {}) {
   const k = um('SELECT * FROM contas WHERE id=? AND casal_id=?', contaId, m.casal_id); if (!k) throw new Erro('Conta não encontrada.', 404);
   const c = casal(m.casal_id); const hoje = D.hoje(c.fuso);
-  const abertas = ocorrencias(c.id, D.somarDias(hoje, -45), D.somarDias(hoje, 40)).filter((o) => o.conta_id === k.id);
+  const abertas = ocorrencias(c.id, k.frequencia === 'unica' && k.inicio < D.somarDias(hoje, -45) ? k.inicio : D.somarDias(hoje, -45), D.somarDias(hoje, k.frequencia === 'unica' ? 400 : 40)).filter((o) => o.conta_id === k.id);
   let alvo;
   if (competencia) alvo = abertas.find((o) => o.data === competencia) || (datasDaConta(k, competencia, competencia).length ? { data: competencia, paga: !!um('SELECT 1 FROM lancamentos WHERE conta_id=? AND competencia=?', k.id, competencia) } : null);
   else alvo = abertas.filter((o) => !o.paga && o.data <= hoje).pop() || abertas.find((o) => !o.paga && o.data > hoje);
@@ -205,4 +208,6 @@ function criarAcesso(m, tipo = 'link', segundos = 1800, valor = token(24)) {
 const linkPainel = (m) => `${process.env.PUBLIC_URL || 'http://localhost:3000'}/entrar/${criarAcesso(m)}`;
 const linkConvite = (c) => { const n = canonico(cfg('whatsapp_numero')); const txt = `Entrar ${c.convite}`; return n ? `https://wa.me/${n}?text=${encodeURIComponent(txt)}` : null; };
 
-module.exports = { Erro, criarCasal, casal, membros, membro, parceiro, acessoAtivo, atualizarNomeCasal, entrarNoCasal, categorias, resolverCategoria, contexto, lancar, ocorrencias, datasDaConta, criarConta, pagarConta, criarMeta, metas, guardar, desfazer, corrigir, aprender, definirLimite, mascarar, pendencia, guardarPendencia, limparPendencia, criarAcesso, linkPainel, linkConvite };
+for (const p of todos('SELECT id, casal_id, nome FROM membros')) if (arrumarNome(p.nome) !== p.nome) { rodar('UPDATE membros SET nome=? WHERE id=?', arrumarNome(p.nome), p.id); atualizarNomeCasal(p.casal_id); }
+
+module.exports = { contaPaga, Erro, criarCasal, casal, membros, membro, parceiro, acessoAtivo, atualizarNomeCasal, entrarNoCasal, categorias, resolverCategoria, contexto, lancar, ocorrencias, datasDaConta, criarConta, pagarConta, criarMeta, metas, guardar, desfazer, corrigir, aprender, definirLimite, mascarar, pendencia, guardarPendencia, limparPendencia, criarAcesso, linkPainel, linkConvite };

@@ -1,7 +1,7 @@
 /* Entende as mensagens mais comuns sem gastar IA. O que ficar em dúvida vai para a IA (ia.js),
    que devolve exatamente o mesmo formato de ações. */
 const { lerNumero } = require('./dinheiro');
-const { semAcento, reconhecer, CATEGORIAS, temTermo } = require('./categorias');
+const { semAcento, reconhecer, CATEGORIAS, temTermo, nomeCurto } = require('./categorias');
 const D = require('./datas');
 
 const NUM = String.raw`(?:r\$|us\$|\$)?\s*\d[\d.,]*\d(?:\s*mil\b|k\b)?|(?:r\$|us\$|\$)?\s*\d(?:\s*mil\b|k\b)?`;
@@ -11,6 +11,8 @@ function lerData(t, hoje) {
   let m;
   if (/\banteontem\b/.test(t)) return [D.somarDias(hoje, -2), /\banteontem\b/g];
   if (/\bontem\b/.test(t)) return [D.somarDias(hoje, -1), /\b(ontem)( a noite| de manha| a tarde)?\b/g];
+  if (/\b(semana que vem|proxima semana)\b/.test(t)) return [D.somarDias(hoje, 7), /\b(na |pra |para a )?(semana que vem|proxima semana)\b/g];
+  if (/\b(mes que vem|proximo mes)\b/.test(t) && !/\bdia \d/.test(t)) return [D.somarMesesData(hoje, 1), /\b(no |pro |para o )?(mes que vem|proximo mes)\b/g];
   if (/\bdepois de amanha\b/.test(t)) return [D.somarDias(hoje, 2), /\bdepois de amanha\b/g];
   if (/\bamanha\b/.test(t)) return [D.somarDias(hoje, 1), /\bamanha\b/g];
   if ((m = t.match(/\b(?:dia |em |no dia )?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/)) && +m[2] <= 12 && +m[1] <= 31) {
@@ -53,10 +55,10 @@ const VERBOS_DESPESA = /\b(gastei|gastamos|gasto|gastos|paguei|pagamos|comprei|c
 const VERBOS_RECEITA = /\b(recebi|recebo|recebemos todo|ganho|entra|recebemos|ganhei|ganhamos|entrou|entraram|caiu|caiu o|vendi|vendemos|salario|deposito de|me pagaram)\b/;
 const RUIDO = /\b(gastei|gastamos|gasto|gastos|de gasto|paguei|pagamos|comprei|compramos|compra de|compra|abasteci|abastecemos|torrei|recebo|ganho|entra|recebi|recebemos|ganhei|ganhamos|entrou|entraram|caiu|vendi|vendemos|foram|foi|deu|custou|saiu|coloquei|me pagaram|reais|real|contos?|pilas?|dolares|dolar|eu|a gente|nos|acabei de|agora|assessor|meu|minha|hoje|mais|ai|la|aqui|por favor|pfv|um total de|total|valor)\b/g;
 
-function capital(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+function capital(s) { return s === 'iFood' ? s : s ? s[0].toUpperCase() + s.slice(1) : s; }
 
 function lerLancamento(trecho, original, hoje, ctx, tipoHerdado) {
-  let t = trecho; let parcelas = 1; let valor = null; let m;
+  let t = trecho; if ((t.match(/\d[\d.,]*/g) || []).length === 2) t = t.replace(/(^|\s)(\d|1\d|20|um|uma|dois|duas|tres)\s+(?!reais|real|conto|contos|mil|x\b|vezes|parcelas|pila|pilas|de |dolar|mangos)(?=[a-z]{3,})/, '$1'); let parcelas = 1; let valor = null; let m;
   if ((m = t.match(new RegExp(String.raw`(?:em |de |por )?(\d{1,2})\s*(?:x|vezes|parcelas)(?:\s*de\s*(${NUM}))?`)))) {
     const n = +m[1];
     if (n >= 2 && n <= 60) {
@@ -74,7 +76,7 @@ function lerLancamento(trecho, original, hoje, ctx, tipoHerdado) {
   }
   if (!valor) return null;
   let forma = null;
-  for (const [f, re] of FORMAS) if (re.test(t)) { forma = f; t = t.replace(re, ' '); break; }
+  for (const [f, re] of FORMAS) if (re.test(t) && !(f === 'credito' && /\bfatura\b/.test(trecho))) { forma = f; t = t.replace(re, ' '); break; }
   if (parcelas > 1 && !forma) forma = 'credito';
   const particular = /\b(particular|so meu|so minha|pessoal|surpresa|segredo)\b/.test(t);
   const tipo = VERBOS_RECEITA.test(trecho) && !VERBOS_DESPESA.test(trecho) ? 'receita' : (VERBOS_DESPESA.test(trecho) ? 'despesa' : tipoHerdado || 'despesa');
@@ -83,21 +85,22 @@ function lerLancamento(trecho, original, hoje, ctx, tipoHerdado) {
   let desc = t.replace(RUIDO, ' ').replace(/r\$|us\$|\$/g, ' ').replace(/[^a-z0-9ç&\s-]/g, ' ').replace(/\s+/g, ' ').trim();
   for (let i = 0; i < 3; i++) desc = desc.replace(/^(de|do|da|dos|das|no|na|nos|nas|com|em|para|pra|pro|o|a|os|as|um|uma|uns|umas|e|ao|que)\s+/, '').replace(/\s+(de|do|da|no|na|com|em|para|pra|pro|o|a|e|que|por)$/, '');
   if (/^(de|do|da|no|na|com|em|para|pra|o|a|e|que|por)$/.test(desc)) desc = '';
-  desc = recuperarAcentos(desc, original);
+  desc = nomeCurto(recuperarAcentos(desc, original), cat && cat.termo);
   const nomeCat = cat && cat.chave ? CATEGORIAS.find((c) => c.chave === cat.chave).nome : null;
   if (!desc) desc = (/abastec/.test(trecho) && 'Gasolina') || nomeCat || (tipo === 'receita' ? 'Entrada' : '');
-  if (/abastec/.test(trecho) && desc.length > 24) desc = 'Gasolina';
+  if (/abastec/.test(trecho) && (desc.split(' ').length > 2 || desc === 'Posto')) desc = 'Gasolina';
+  if (/\bfatura\b/.test(trecho) && /\b(cartao|credito|nubank|inter|itau|bradesco|santander|caixa)\b/.test(trecho)) desc = 'Fatura do cartão';
   return { tipo, valor, descricao: capital(desc.slice(0, 60)), categoria: cat, data, forma, parcelas, particular, seguro: !!desc && (!!cat || VERBOS_DESPESA.test(trecho) || VERBOS_RECEITA.test(trecho)), reconhecido: !!cat };
 }
 function recuperarAcentos(desc, original) {
-  const mapa = {}; for (const p of original.split(/[\s,.;!?()]+/)) mapa[semAcento(p)] = p.toLowerCase();
+  const mapa = {}; for (const p of original.split(/[\s,.;!?()]+/)) { const k = semAcento(p); const nomeProprio = /^\p{Lu}\p{Ll}/u.test(p) && !original.trim().startsWith(p); mapa[k] = nomeProprio ? p : p.toLowerCase(); }
   return desc.split(' ').map((p) => mapa[p] || p).join(' ');
 }
 function acharNome(t, itens) {
   let achou = null; let tam = 0;
   for (const i of itens || []) {
     const n = semAcento(i.nome);
-    const partes = n.split(/\s+/).filter((p) => p.length > 2 && !/^(conta|contas|para|dos|das|com|casa|nova|novo|plano|parcela|mensalidade)$/.test(p));
+    const partes = n.split(/\s+/).filter((p) => p.length > 2 && !/^(conta|contas|para|dos|das|com|casa|nova|novo|plano|parcela|mensalidade|receber|juntar|minha|nossa)$/.test(p));
     if (temTermo(t, n) && n.length + 100 > tam) { achou = i; tam = n.length + 100; }
     else for (const p of partes) if (temTermo(t, p) && p.length > tam) { achou = i; tam = p.length; }
   }
@@ -163,6 +166,19 @@ function interpretar(texto, ctx) {
       if (v) return ok({ tipo: 'criar_meta', nome: capital(recuperarAcentos(nome, original)) || 'Nosso sonho', valor: v, prazo });
     } else if (/^metas?$/.test(so)) return ok({ tipo: 'consulta', assunto: 'metas' });
   }
+  // intenção: ainda não gastou, só está pensando
+  if (/\b(vou|vamos|quero|queria|queremos|pretendo|penso em|pensando em|to querendo|estou querendo|sera que|posso|podemos|da pra|da para)\s+(a )?(gastar|comprar|pagar por|trocar|fazer uma compra)\b/.test(t) && !A_PAGAR.test(t.replace(/\bpagar por\b/, ''))) {
+    const x = lerLancamento(t.replace(/\b(vou|vamos|quero|queria|queremos|pretendo|penso em|pensando em|to querendo|estou querendo|sera que|posso|podemos|da pra|da para|gastar|comprar|trocar)\b/g, ' '), original, hoje, { ...ctx, moeda }, 'despesa');
+    if (x) return ok({ tipo: 'simular', valor: x.parcelas > 1 ? Math.ceil(x.valor / x.parcelas) : x.valor, parcelas: x.parcelas, nome: x.descricao });
+  }
+  // só o valor ou só o nome: pergunta o que falta
+  if ((m = t.match(new RegExp(`^(?:gastei |foi |foram |paguei )?(${NUM})${SUFIXO}$`)))) { const v = lerNumero(m[1].replace(/r\$|us\$|\$/g, ''), moeda); if (v) return ok({ tipo: 'falta_nome', valor: v }); }
+  if (!/\d/.test(t) && !/\?$/.test(original) && t.split(' ').length <= 5 && !/^(quanto|quantos|qual|quais|como|onde|quem|o que|resumo|relatorio|extrato|saldo|mostra|ver|meta|metas|limite|limites|contas|parcelas|nao)\b/.test(t)) {
+    const c = reconhecer(t, 'despesa', ctx); const conta = acharNome(t, (ctx.contas || []).filter((k) => k.tipo === 'despesa'));
+    if (c && !(conta && /\b(paguei|pagamos|pago|paga|quitei)\b/.test(t)) && !A_PAGAR.test(t)) return ok({ tipo: 'falta_valor', nome: nomeCurto(recuperarAcentos(t, original), c.termo), categoria: c });
+  }
+  // aperto e desabafo: a IA conversa; sem IA, mostra por onde começar
+  if (/\b(preocupad[ao]|apertad[ao]|endividad[ao]|sufoco|no vermelho|sem dinheiro|gastei demais|gastamos demais|gastei muito|gastamos muito|nao sobra)\b/.test(t) && !/\d/.test(t)) return { acoes: [{ tipo: 'consulta', assunto: 'dicas' }], certeza: 'baixa', aproveitavel: true };
   // perguntas
   const pergunta = /\?$/.test(original) || /^(quanto|quantos|qual|quais|como|onde|quem|o que|oq|resumo|relatorio|extrato|saldo|mostra|ver|me mostra|estamos|to |estou|da pra|posso|podemos|lista|contas|metas|limites|parcelas|gastos|balanco|fechamento)\b/.test(t);
   if (pergunta) {
@@ -178,8 +194,10 @@ function interpretar(texto, ctx) {
     if (/^(resumo|relatorio|extrato|balanco|fechamento|gastos)\b/.test(t) || /\b(quanto (a gente |nos |eu |ja )*(gast|recebe)|como (estamos|estao|vai|esta)|onde (foi|esta indo))/.test(t)) return ok({ tipo: 'consulta', assunto: 'resumo', periodo: per });
     if (/\?$/.test(original)) return { acoes: [], certeza: null };
   }
+  // negação: "não paguei a luz", "não gastei nada"
+  if (/^(ainda )?(eu |a gente |nos )?(ainda )?nao (gastei|gastamos|paguei|pagamos|comprei|compramos|recebi|recebemos)\b/.test(t) && !/,| mas /.test(t)) return { acoes: [{ tipo: 'nada_feito', texto: t }], certeza: 'alta' };
   // conta fixa nova: "aluguel 1500 todo dia 10"
-  if (/\b(todo dia|todos os dias|todo mes|por mes|mensal|conta fixa|vence dia|vence todo|toda semana|toda (segunda|terca|quarta|quinta|sexta|sabado|domingo)|por semana|semanal)\b/.test(t)) {
+  if (/\b(todo dia|todos os dias|todo mes|por mes|mensal|conta fixa|vence todo|toda semana|toda (segunda|terca|quarta|quinta|sexta|sabado|domingo)|por semana|semanal)\b/.test(t)) {
     const lista = separar(original).map((x) => lerContaFixa(x, ctx)).filter(Boolean);
     if (lista.length && lista.length === separar(original).length) return ok(...lista);
     return { acoes: lista, certeza: lista.length ? 'baixa' : null };
@@ -192,13 +210,15 @@ function interpretar(texto, ctx) {
       return ok({ tipo: 'pagar_conta', conta_id: conta.id, valor: n ? lerNumero(n[1], moeda) : null });
     }
   }
-  // lançamentos (um ou vários na mesma mensagem)
+  // lançamentos e contas em aberto (um ou vários na mesma mensagem)
   if (/\d/.test(t)) {
-    const pedacos = separar(original); const lidos = []; let herdado = null;
-    for (const p of pedacos) { const x = lerLancamento(semAcento(p), p, hoje, { ...ctx, moeda }, herdado); if (!x) return { acoes: [], certeza: null }; herdado = x.tipo; lidos.push(x); }
-    if (lidos.length && lidos.every((x) => x.valor)) {
-      const alta = lidos.every((x) => x.seguro && x.reconhecido) && original.length < 160;
-      return { acoes: [{ tipo: 'lancar', lancamentos: lidos }], certeza: alta ? 'alta' : 'baixa', aproveitavel: lidos.every((x) => x.descricao) };
+    const pedacos = separar(original); const lidos = []; const abertas = []; let herdado = null; const futuro = (p) => { const s = semAcento(p); const d = lerData(s, hoje); return d && d[0] > hoje && d[2] !== true && !/\d\s*(x|vezes)\b/.test(s); };
+    for (const p of pedacos) {
+      if (A_PAGAR.test(semAcento(p)) || A_RECEBER.test(semAcento(p)) || futuro(p)) { const k = lerContaAvulsa(p, { ...ctx, moeda }); if (!k) return { acoes: [], certeza: null }; abertas.push(k); continue; }
+      const x = lerLancamento(semAcento(p), p, hoje, { ...ctx, moeda }, herdado); if (!x) return { acoes: [], certeza: null }; herdado = x.tipo; lidos.push(x); }
+    if (lidos.length || abertas.length) {
+      const alta = lidos.every((x) => x.seguro && x.reconhecido) && abertas.every((k) => k.categoria) && pedacos.every((p) => p.split(' ').length <= 8);
+      return { acoes: [...(lidos.length ? [{ tipo: 'lancar', lancamentos: lidos }] : []), ...abertas], certeza: alta ? 'alta' : 'baixa', aproveitavel: lidos.every((x) => x.descricao) && abertas.every((k) => k.nome) };
     }
   }
   return { acoes: [], certeza: null };
@@ -211,15 +231,27 @@ function separar(texto) {
   if (partes.length > 1 && partes.every(comNumero)) return partes;
   return [texto];
 }
+/* Ainda não foi pago: vira conta em aberto, nunca gasto */
+const A_PAGAR = /\b(em aberto|para pagar|pra pagar|a pagar|por pagar|(tenho|temos|tem|preciso|precisamos|falta|faltam|vou|vamos|devo) (que |de )?(pagar|quitar|acertar)|falta(m)? pagar|(faltou|esqueci de|esquecemos de|tem que) pagar|nao paguei|nao foi pag[ao]|ainda nao pag\w+|ta(o)? pendente|pendente|atrasad[ao]s?|vencid[ao]s?|vence(m|u)?|chegou (a conta|o boleto|a fatura|uma conta)|devendo|devo|estou devendo|(tenho|temos) (uma?|a|o) (conta|boleto|fatura|divida)|boleto (de|da|do) .* (dia|ate))\b/;
+const A_RECEBER = /\b(vou receber|vamos receber|(tenho|temos|falta) (que |a |pra |para )?receber|a receber|(pra|para) receber|me deve(m)?|me devendo|vai(o)? (me |nos )?pagar|vao (me |nos )?pagar|vai cair|vai entrar)\b/;
+function lerContaAvulsa(trecho, ctx) {
+  let t = semAcento(trecho); const receber = A_RECEBER.test(t); let data = null; const dt = lerData(t, ctx.hoje);
+  if (dt) { data = dt[0]; if (dt[2] === 'semana' && data < ctx.hoje) data = D.somarDias(data, 7); if (dt[2] === true && data < ctx.hoje && !/venceu|vencid|atrasad/.test(t)) data = D.somarMesesData(data, 1); t = t.replace(dt[1], ' '); }
+  t = t.replace(/\b(vence|venceu|vencimento|no dia|dia|ate)\b(?!\s*\d)/g, ' ').replace(/\s+/g, ' ').trim();
+  const l = lerLancamento(t, trecho, ctx.hoje, ctx, receber ? 'receita' : 'despesa'); if (!l || !l.valor) return null;
+  const cat = reconhecer(t, receber ? 'receita' : 'despesa', ctx);
+  return { tipo: 'criar_conta', nome: l.descricao || (receber ? 'A receber' : 'Conta'), valor: l.valor, frequencia: 'unica', data, tipo_conta: receber ? 'receita' : 'despesa', categoria: cat };
+}
 function lerContaFixa(trecho, ctx) {
   let t = semAcento(trecho); let m; let frequencia = 'mensal'; let dia = null;
   if ((m = t.match(/\btoda (segunda|terca|quarta|quinta|sexta|sabado|domingo)(-feira| feira)?\b/))) { frequencia = 'semanal'; dia = D.DIAS.map(semAcento).indexOf(m[1]); t = t.replace(m[0], ' '); }
   else if ((m = t.match(/\b(?:vence |todo |no |do )*(?:todo )?dia (\d{1,2})\b/))) { dia = +m[1]; t = t.replace(m[0], ' '); }
+  let semDia = false; if (dia === null && /\b(todo mes|por mes|mensal|conta fixa)\b/.test(t)) { dia = 10; semDia = true; }
   if (dia === null || (frequencia === 'mensal' && (dia < 1 || dia > 31))) return null;
-  t = t.replace(/\b(por mes|mensal|todo mes|de todo mes|conta fixa|por semana|semanal|do mes)\b/g, ' ');
+  t = t.replace(/\b(por mes|mensal|todo mes|de todo mes|conta fixa|por semana|semanal|do mes|pago|pagamos|pagando)\b/g, ' ');
   const l = lerLancamento(t.replace(/\s+/g, ' ').trim(), trecho, ctx.hoje, ctx, null);
   if (!l || !l.descricao) return null;
-  return { tipo: 'criar_conta', nome: l.descricao, valor: l.valor, dia, frequencia, tipo_conta: l.tipo === 'receita' || (l.categoria && ['salario'].includes(l.categoria.chave)) || /\bsalario\b/.test(t) ? 'receita' : 'despesa', categoria: l.categoria };
+  return { tipo: 'criar_conta', nome: l.descricao, valor: l.valor, dia, frequencia, sem_dia: semDia, tipo_conta: l.tipo === 'receita' || (l.categoria && ['salario'].includes(l.categoria.chave)) || /\bsalario\b/.test(t) ? 'receita' : 'despesa', categoria: l.categoria };
 }
 function categoriaPorNome(txt, ctx) {
   const t = semAcento(txt);
@@ -227,4 +259,4 @@ function categoriaPorNome(txt, ctx) {
   for (const c of CATEGORIAS) if (temTermo(t, semAcento(c.nome)) || temTermo(t, c.chave.replace('_', ' '))) return { chave: c.chave };
   return reconhecer(t, 'despesa', ctx) || null;
 }
-module.exports = { interpretar, separar, acharNome, categoriaPorNome, periodo, lerData };
+module.exports = { A_PAGAR, A_RECEBER, interpretar, separar, acharNome, categoriaPorNome, periodo, lerData };

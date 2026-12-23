@@ -1,6 +1,6 @@
 /* IA: transcreve áudio, lê fotos/PDF e entende frases livres. Devolve ações; nunca calcula. */
-const { um, rodar, cfg, registrar } = require('./db');
-const { CATEGORIAS } = require('./categorias');
+const { um, todos, rodar, cfg, registrar } = require('./db');
+const { CATEGORIAS, nomeCurto, reconhecer } = require('./categorias');
 const D = require('./datas');
 
 const ligada = () => !!cfg('ia_chave');
@@ -45,20 +45,30 @@ async function transcrever(buffer, mime, casalId, segundos = 0) {
 
 const nulo = (t) => ({ type: [t, 'null'] });
 const CHAVES = CATEGORIAS.map((c) => c.chave);
-const ITEM = { type: 'object', additionalProperties: false, required: ['tipo', 'valor', 'descricao', 'categoria', 'data', 'forma', 'parcelas', 'particular'], properties: { tipo: { type: 'string', enum: ['despesa', 'receita'] }, valor: { type: 'number', description: 'valor total na moeda, ex.: 45.9' }, descricao: { type: 'string', description: 'curta, até 5 palavras' }, categoria: { type: 'string', enum: CHAVES }, data: { type: 'string', description: 'AAAA-MM-DD' }, forma: { type: ['string', 'null'], enum: ['credito', 'debito', 'pix', 'dinheiro', 'boleto', null] }, parcelas: { type: 'integer' }, particular: { type: 'boolean' } } };
-const TIPOS = ['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'limite', 'lembrete', 'consulta', 'corrigir', 'desfazer', 'painel', 'convidar', 'combinado', 'conversar', 'ajuda'];
+const ITEM = { type: 'object', additionalProperties: false, required: ['tipo', 'valor', 'descricao', 'categoria', 'data', 'forma', 'parcelas', 'particular'], properties: { tipo: { type: 'string', enum: ['despesa', 'receita'] }, valor: { type: 'number', description: 'valor total na moeda, ex.: 45.9' }, descricao: { type: 'string', description: 'nome do gasto, 1 a 3 palavras, sem verbo nem frase. Ex.: Água, Mercado, Tênis da Lia' }, categoria: { type: 'string', enum: CHAVES }, data: { type: 'string', description: 'AAAA-MM-DD' }, forma: { type: ['string', 'null'], enum: ['credito', 'debito', 'pix', 'dinheiro', 'boleto', null] }, parcelas: { type: 'integer' }, particular: { type: 'boolean' } } };
+const TIPOS = ['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'limite', 'lembrete', 'consulta', 'corrigir', 'desfazer', 'painel', 'convidar', 'combinado', 'simular', 'conversar', 'ajuda'];
 const ESQUEMA = { name: 'acoes_do_assessor', strict: true, schema: { type: 'object', additionalProperties: false, required: ['acoes'], properties: { acoes: { type: 'array', items: { type: 'object', additionalProperties: false,
   required: ['tipo', 'lancamentos', 'nome', 'valor', 'dia', 'mes', 'frequencia', 'tipo_conta', 'categoria', 'data', 'hora', 'assunto', 'periodo_de', 'periodo_ate', 'particular', 'resposta'],
-  properties: { tipo: { type: 'string', enum: TIPOS }, lancamentos: { type: ['array', 'null'], items: ITEM }, nome: nulo('string'), valor: nulo('number'), dia: nulo('integer'), mes: nulo('integer'), frequencia: { type: ['string', 'null'], enum: ['mensal', 'semanal', 'anual', null] }, tipo_conta: { type: ['string', 'null'], enum: ['despesa', 'receita', null] }, categoria: { type: ['string', 'null'], enum: [...CHAVES, null] }, data: nulo('string'), hora: nulo('string'), assunto: { type: ['string', 'null'], enum: ['livre', 'resumo', 'contas', 'metas', 'limites', 'parcelas', 'pessoas', 'categoria', 'dicas', 'conversa', null] }, periodo_de: nulo('string'), periodo_ate: nulo('string'), particular: nulo('boolean'), resposta: nulo('string') } } } } } };
+  properties: { tipo: { type: 'string', enum: TIPOS }, lancamentos: { type: ['array', 'null'], items: ITEM }, nome: nulo('string'), valor: nulo('number'), dia: nulo('integer'), mes: nulo('integer'), frequencia: { type: ['string', 'null'], enum: ['mensal', 'semanal', 'anual', 'unica', null] }, tipo_conta: { type: ['string', 'null'], enum: ['despesa', 'receita', null] }, categoria: { type: ['string', 'null'], enum: [...CHAVES, null] }, data: nulo('string'), hora: nulo('string'), assunto: { type: ['string', 'null'], enum: ['livre', 'resumo', 'contas', 'metas', 'limites', 'parcelas', 'pessoas', 'categoria', 'dicas', 'conversa', null] }, periodo_de: nulo('string'), periodo_ate: nulo('string'), particular: nulo('boolean'), resposta: nulo('string') } } } } } };
 
 function sistema(ctx, extra = '') {
   return `Você interpreta mensagens de WhatsApp para um organizador financeiro de casais brasileiros. Devolva somente ações no formato pedido.
 Hoje é ${ctx.hoje} (${D.DIAS[D.diaSemana(ctx.hoje)]}). Moeda: ${ctx.moeda}. Quem fala: ${ctx.membro.nome}.
 Contas fixas cadastradas: ${ctx.contas.map((c) => `${c.nome} (${c.tipo})`).join('; ') || 'nenhuma'}. Metas: ${ctx.metas.map((m) => m.nome).join('; ') || 'nenhuma'}.
+Primeiro entenda O QUE a pessoa está dizendo, pelo conteúdo, e só depois escolha a ação. As pessoas mudam de assunto, respondem fora da pergunta, misturam assuntos e contam histórias. Uma mensagem pode ter várias ações de tipos diferentes: devolva todas.
+Já aconteceu, ainda vai acontecer ou é desejo?
+- "paguei/gastei/comprei 135 de água" = lancar.
+- "tenho uma conta de água de 135", "preciso pagar", "chegou o boleto", "está em aberto", "vence dia 10", "devo 200 para o João" = criar_conta com frequencia "unica", data do vencimento se foi dita, senão null. NUNCA é lancar nem criar_meta.
+- "vou receber 500 dia 20" = criar_conta "unica", tipo_conta receita.
+- "quero comprar uma tv de 2000", "posso gastar 300?" = simular (valor, nome). Ainda não é gasto.
+- "não paguei", "não gastei" não é gasto.
+- criar_meta só quando é um sonho ou objetivo para juntar dinheiro.
+Descrições e nomes: SEMPRE 1 a 3 palavras, só o nome da coisa ("Água", "Mercado", "Churrasco"). Nunca copie a frase da pessoa, nunca use verbo, "conta de", "referente a" ou o valor.
+Se a pessoa se corrige na mesma frase ("50, não, 60"), vale o último valor.
 Regras:
 - lancar: gasto ou entrada que já aconteceu (ou compra parcelada). valor é sempre o TOTAL; "10x de 50" é valor 500 e parcelas 10. Sem data dita, use hoje. Datas passadas por padrão. particular só se a pessoa disser que é particular, só dela, surpresa ou segredo.
 - pagar_conta: pagou uma conta da lista acima; nome igual ao da lista.
-- criar_conta: conta ou renda que se repete ("todo dia 10", "toda sexta"). semanal usa dia 0=domingo a 6=sábado. Uma ação por conta.
+- criar_conta: conta ou renda que se repete ("todo dia 10", "toda sexta") ou conta avulsa em aberto (frequencia unica). semanal usa dia 0=domingo a 6=sábado. Uma ação por conta.
 - criar_meta: nome, valor, data (prazo) se houver. guardar: valor e nome da meta. limite: categoria e valor.
 - lembrete: nome é o texto, data e hora (HH:MM, padrão 09:00).
 - corrigir: muda o último lançamento (valor, categoria ou particular). desfazer: apaga o último.
@@ -82,24 +92,30 @@ function converter(acoes, ctx) {
   for (const a of acoes.slice(0, 20)) {
     const cat = a.categoria ? { chave: a.categoria } : null; const v = cent(a.valor);
     if (a.tipo === 'lancar') {
-      const ls = (a.lancamentos || []).slice(0, 300).map((l) => ({ tipo: l.tipo, valor: cent(l.valor), descricao: String(l.descricao || '').slice(0, 60), categoria: { chave: l.categoria }, data: D.valida(l.data) ? l.data : ctx.hoje, forma: l.forma, parcelas: Math.min(60, Math.max(1, l.parcelas || 1)), particular: !!l.particular })).filter((l) => l.valor);
+      const ls = (a.lancamentos || []).slice(0, 300).map((l) => ({ tipo: l.tipo, valor: cent(l.valor), descricao: nomeCurto(l.descricao, (reconhecer(l.descricao, l.tipo) || {}).termo), categoria: { chave: l.categoria }, data: D.valida(l.data) ? l.data : ctx.hoje, forma: l.forma, parcelas: Math.min(60, Math.max(1, l.parcelas || 1)), particular: !!l.particular })).filter((l) => l.valor);
       if (ls.length) r.push({ tipo: 'lancar', lancamentos: ls });
     } else if (a.tipo === 'pagar_conta') { const k = acharNome(require('./categorias').semAcento(a.nome), ctx.contas); if (k) r.push({ tipo: 'pagar_conta', conta_id: k.id, valor: v }); else if (v) r.push({ tipo: 'lancar', lancamentos: [{ tipo: 'despesa', valor: v, descricao: a.nome || 'Conta', categoria: cat, data: ctx.hoje, parcelas: 1 }] });
-    } else if (a.tipo === 'criar_conta') { if (v && a.nome && a.dia !== null) r.push({ tipo: 'criar_conta', nome: a.nome, valor: v, dia: a.dia, mes: a.mes, frequencia: a.frequencia || 'mensal', tipo_conta: a.tipo_conta || 'despesa', categoria: cat });
+    } else if (a.tipo === 'criar_conta') { const unica = a.frequencia === 'unica' || (a.dia === null && !a.frequencia); if (v && a.nome && (unica || a.dia !== null)) r.push({ tipo: 'criar_conta', data: unica && D.valida(a.data) ? a.data : null, nome: nomeCurto(a.nome, (reconhecer(a.nome, a.tipo_conta || 'despesa') || {}).termo) || 'Conta', valor: v, dia: a.dia, mes: a.mes, frequencia: unica ? 'unica' : a.frequencia || 'mensal', tipo_conta: a.tipo_conta || 'despesa', categoria: cat });
     } else if (a.tipo === 'criar_meta') { if (v) r.push({ tipo: 'criar_meta', nome: a.nome || 'Nosso sonho', valor: v, prazo: D.valida(a.data) && a.data > ctx.hoje ? a.data : null });
     } else if (a.tipo === 'guardar') { if (v) { const m = acharNome(require('./categorias').semAcento(a.nome || ''), ctx.metas); r.push({ tipo: 'guardar', valor: v, meta_id: m ? m.id : null }); }
     } else if (a.tipo === 'limite') { if (v && cat) r.push({ tipo: 'limite', categoria: cat, valor: v });
     } else if (a.tipo === 'lembrete') { if (a.nome && D.valida(a.data) && a.data >= ctx.hoje) r.push({ tipo: 'lembrete', texto: a.nome, data: a.data, hora: /^([01]\d|2[0-3]):[0-5]\d$/.test(a.hora || '') ? a.hora : '09:00' });
     } else if (a.tipo === 'consulta') { const mes = ctx.hoje.slice(0, 7); const de = D.valida(a.periodo_de) ? a.periodo_de : mes + '-01'; const ate = D.valida(a.periodo_ate) ? a.periodo_ate : D.diaDoMes(mes, 31); const padrao = de === mes + '-01' && ate >= ctx.hoje; r.push({ tipo: 'consulta', assunto: a.assunto || 'resumo', categoria: cat, periodo: { nome: padrao ? 'neste mês' : `de ${D.curta(de)} a ${D.curta(ate)}`, de, ate, mes: padrao } });
     } else if (a.tipo === 'corrigir') { if (v || cat || typeof a.particular === 'boolean') r.push({ tipo: 'corrigir', valor: v || undefined, categoria: cat || undefined, particular: typeof a.particular === 'boolean' ? a.particular : undefined });
+    } else if (a.tipo === 'simular') { if (v) r.push({ tipo: 'simular', valor: v, parcelas: 1, nome: nomeCurto(a.nome || '') });
     } else if (a.tipo === 'combinado') { if (a.nome) r.push({ tipo: 'combinado', texto: a.nome });
     } else if (a.tipo === 'conversar') { if (a.resposta) r.push({ tipo: 'conversar', resposta: a.resposta.slice(0, 700) });
     } else r.push({ tipo: a.tipo });
   }
   return r;
 }
+/* As últimas falas dão contexto ("foi ontem", "o outro também") */
+function historico(ctx) {
+  if (!ctx.membro.id) return []; const xs = todos("SELECT direcao, texto FROM mensagens WHERE membro_id=? AND tipo<>'aviso' AND criado>=datetime('now','-2 hours') ORDER BY id DESC LIMIT 5", ctx.membro.id).slice(1).reverse();
+  return xs.length ? [{ role: 'system', content: `Conversa recente, só para contexto. O que está aqui JÁ foi registrado, não repita:\n${xs.map((x) => `${x.direcao === 'entrada' ? 'Pessoa' : 'Assistente'}: ${String(x.texto).slice(0, 300)}`).join('\n')}` }] : [];
+}
 async function entender(texto, ctx, extra = '') {
-  return converter(await completar(ctx.casal.id, 'texto', [{ role: 'system', content: sistema(ctx, extra) }, { role: 'user', content: texto.slice(0, 4000) }]), ctx);
+  return converter(await completar(ctx.casal.id, 'texto', [{ role: 'system', content: sistema(ctx, extra) }, ...historico(ctx), { role: 'user', content: texto.slice(0, 4000) }]), ctx);
 }
 async function lerArquivo(buffer, mime, legenda, ctx) {
   const dados = `data:${mime};base64,${buffer.toString('base64')}`;
@@ -109,7 +125,7 @@ O arquivo pode ser cupom, nota, comprovante de Pix, boleto, print de conversa, e
 - Cupom ou nota: UM lançamento com o total pago (não um por item); descrição é o nome da loja.
 - Extrato ou fatura: um lançamento por linha de compra, pagamento ou entrada, com a data da linha. Ignore saldo, totais, limite, pagamento da própria fatura, estorno já compensado e transferência entre contas da mesma pessoa.
 - Compra parcelada na fatura ("3/10"): lance só o valor desta parcela, parcelas 1, e escreva 3/10 na descrição.
-- Boleto ainda não pago: lembrete com data do vencimento às 09:00 e nome com o valor.
+- Boleto ou conta ainda não paga: criar_conta com frequencia unica, valor e data do vencimento.
 - Se não houver nada de dinheiro na imagem, use conversar.`;
   return converter(await completar(ctx.casal.id, 'imagem', [{ role: 'system', content: sistema(ctx, extra) }, { role: 'user', content: [{ type: 'text', text: legenda ? `Legenda enviada junto: ${legenda.slice(0, 500)}` : 'Leia este arquivo.' }, parte] }]), ctx);
 }
