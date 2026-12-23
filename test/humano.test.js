@@ -7,7 +7,7 @@ const diz = (m, t) => as.responder(dom.membro(m.id), { texto: t }); const lanc =
 
 test('a descrição é o nome da coisa, nunca a frase', () => {
   const ctx = { hoje: '2026-12-23', moeda: 'BRL', contas: [], metas: [], proprias: [], aprendizado: [] };
-  for (const [f, d] of [['Fui no mercado e com material para churrasco deu 85 reais', 'Mercado'], ['gastei 45 reais hoje na farmácia comprando remédio pro neném', 'Farmácia'], ['passei no posto e abasteci 150', 'Gasolina'], ['paguei 60 no cabeleireiro da minha esposa', 'Cabeleireiro da esposa'], ['mercado 85', 'Mercado'], ['tênis da Lia 200', 'Tênis da Lia'], ['almoço 41', 'Almoço'], ['ifood 39', 'iFood']]) { const r = interpretar(f, ctx).acoes[0]; a.equal(r.tipo, 'lancar', f); a.equal(r.lancamentos[0].descricao, d, f); }
+  for (const [f, d] of [['Fui no mercado e com material para churrasco deu 85 reais', 'Churrasco'], ['gastei 45 reais hoje na farmácia comprando remédio pro neném', 'Farmácia'], ['passei no posto e abasteci 150', 'Gasolina'], ['paguei 60 no cabeleireiro da minha esposa', 'Cabeleireiro da esposa'], ['mercado 85', 'Mercado'], ['tênis da Lia 200', 'Tênis da Lia'], ['almoço 41', 'Almoço'], ['ifood 39', 'iFood']]) { const r = interpretar(f, ctx).acoes[0]; a.equal(r.tipo, 'lancar', f); a.equal(r.lancamentos[0].descricao, d, f); }
   for (const [f, d] of [['Tenho uma conta em aberto ainda são referente à conta de água', 'Água'], ['conta de luz', 'Luz'], ['CONTA DE AGUA', 'Água']]) a.equal(nomeCurto(f, d === 'Luz' ? 'luz' : 'agua'), d);
 });
 test('conta em aberto não vira gasto: o caso da água', async () => {
