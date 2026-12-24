@@ -16,12 +16,13 @@ function criarCasal({ nome, telefone, email, moeda = 'BRL', fuso = 'America/Sao_
   return transacao(() => {
     const primeiro = arrumarNome((nome || 'Você').trim().split(/\s+/)[0]);
     const id = Number(rodar('INSERT INTO casais(nome,moeda,fuso,origem,acesso_ate,convite) VALUES(?,?,?,?,?,?)', primeiro, moeda, fuso, origem, acesso_ate, codigo(8)).lastInsertRowid);
-    for (const c of CATEGORIAS) rodar('INSERT INTO categorias(casal_id,chave,nome,icone,tipo,essencial) VALUES(?,?,?,?,?,?)', id, c.chave, c.nome, c.icone, c.tipo, c.essencial);
+    if (cfg('fe_padrao') === '0') rodar('UPDATE casais SET fe=0 WHERE id=?', id);
+    for (const c of CATEGORIAS) rodar('INSERT INTO categorias(casal_id,chave,nome,icone,tipo,essencial,variavel) VALUES(?,?,?,?,?,?,?)', id, c.chave, c.nome, c.icone, c.tipo, c.essencial, c.variavel);
     rodar('INSERT INTO membros(casal_id,lugar,nome,telefone,email,etapa) VALUES(?,?,?,?,?,?)', id, 1, primeiro, tel, email ? email.trim().toLowerCase() : null, 'inicio');
     return casal(id);
   });
 }
-const casal = (id) => { const c = um('SELECT * FROM casais WHERE id=?', id); if (c) { c.avisos = JSON.parse(c.avisos); } return c; };
+const casal = (id) => { const c = um('SELECT * FROM casais WHERE id=?', id); if (c) { c.avisos = JSON.parse(c.avisos); c.formas = JSON.parse(c.formas); c.acordos = JSON.parse(c.acordos); } return c; };
 const membros = (casalId) => todos('SELECT * FROM membros WHERE casal_id=? ORDER BY lugar', casalId);
 const membro = (id) => um('SELECT * FROM membros WHERE id=?', id);
 const parceiro = (m) => um('SELECT * FROM membros WHERE casal_id=? AND id<>?', m.casal_id, m.id);
@@ -51,7 +52,7 @@ function resolverCategoria(casalId, ref, tipo = 'despesa') {
 function contexto(m) {
   const c = casal(m.casal_id);
   return {
-    casal: c, membro: m, hoje: D.hoje(c.fuso), moeda: c.moeda,
+    casal: c, membro: m, hoje: D.hoje(c.fuso), moeda: c.moeda, formas: c.formas,
     contas: todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1', c.id).filter((k) => k.frequencia !== 'unica' || !contaPaga(k.id)), metas: todos('SELECT * FROM metas WHERE casal_id=? AND ativa=1', c.id),
     proprias: categorias(c.id), aprendizado: todos('SELECT * FROM aprendizado WHERE casal_id=?', c.id),
   };
@@ -72,7 +73,7 @@ function lancar(m, itens, origem = 'texto', lote = novoLote()) {
       const particular = i.particular && dono === m.id && tipo === 'despesa' ? 1 : 0;
       parcelar(i.valor, n).forEach((v, k) => {
         ids.push(Number(rodar('INSERT INTO lancamentos(casal_id,membro_id,tipo,valor,descricao,categoria_id,data,forma,particular,grupo,parcela,parcelas,origem,lote) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          c.id, dono, tipo, v, String(i.descricao || cat.nome).trim().slice(0, 80) || cat.nome, cat.id, D.somarMesesData(data, k), i.forma || null, particular, grupo, n > 1 ? k + 1 : null, n > 1 ? n : null, origem, lote).lastInsertRowid));
+          c.id, dono, tipo, v, String(i.descricao || cat.nome).trim().slice(0, 80) || cat.nome, cat.id, D.somarMesesData(data, k), i.forma ? String(i.forma).slice(0, 40) : null, particular, grupo, n > 1 ? k + 1 : null, n > 1 ? n : null, origem, lote).lastInsertRowid));
       });
     }
   });
@@ -146,15 +147,17 @@ function metas(casalId) {
   return todos('SELECT m.*, COALESCE((SELECT SUM(valor) FROM aportes a WHERE a.meta_id=m.id),0) guardado FROM metas m WHERE casal_id=? AND ativa=1 ORDER BY id', casalId).map((x) => {
     const hoje = D.hoje(casal(casalId).fuso); const falta = Math.max(0, x.alvo - x.guardado);
     const meses = x.prazo ? Math.max(1, (+x.prazo.slice(0, 4) - +hoje.slice(0, 4)) * 12 + (+x.prazo.slice(5, 7) - +hoje.slice(5, 7)) + 1) : null;
-    return { ...x, falta, pct: Math.min(100, Math.floor((x.guardado / x.alvo) * 100)), por_mes: meses && falta ? Math.ceil(falta / meses) : null };
+    const sems = x.prazo ? Math.max(1, Math.ceil(D.diferenca(hoje, x.prazo) / 7)) : null;
+    return { ...x, falta, semanas: sems, por_semana: sems && falta && !x.realizada ? Math.ceil(falta / sems) : null, foto: (um('SELECT versao FROM fotos WHERE meta_id=?', x.id) || {}).versao || null, pct: Math.min(100, Math.floor((x.guardado / x.alvo) * 100)), por_mes: meses && falta && !x.realizada ? Math.ceil(falta / meses) : null };
   });
 }
-function guardar(m, metaId, valor) {
+function guardar(m, metaId, valor, quadro = null) {
   const meta = metas(m.casal_id).find((x) => x.id === metaId); if (!meta) throw new Erro('Meta não encontrada.', 404);
   if (!Number.isInteger(valor) || valor === 0) throw new Erro('Informe o valor.');
   if (meta.guardado + valor < 0) throw new Erro('Não dá para retirar mais do que foi guardado.');
-  const lote = novoLote(); rodar('INSERT INTO aportes(meta_id,casal_id,membro_id,valor,data,lote) VALUES(?,?,?,?,?,?)', metaId, m.casal_id, m.id, valor, D.hoje(casal(m.casal_id).fuso), lote);
-  return { meta: metas(m.casal_id).find((x) => x.id === metaId), lote };
+  const lote = novoLote(); const ap = rodar('INSERT INTO aportes(meta_id,casal_id,membro_id,valor,data,lote) VALUES(?,?,?,?,?,?)', metaId, m.casal_id, m.id, valor, D.hoje(casal(m.casal_id).fuso), lote);
+  const riscados = quadro ? rodar('UPDATE quadros SET aporte_id=? WHERE id=? AND meta_id=? AND aporte_id IS NULL', ap.lastInsertRowid, quadro, metaId).changes : require('./metodo').riscar(metaId, valor, Number(ap.lastInsertRowid));
+  return { riscados, meta: metas(m.casal_id).find((x) => x.id === metaId), lote };
 }
 
 /* Desfaz a última coisa registrada pela própria pessoa nas últimas 48 horas. */

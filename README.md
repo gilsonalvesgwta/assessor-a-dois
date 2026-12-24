@@ -4,6 +4,17 @@ Assessor financeiro para casais no WhatsApp. O casal conta os gastos por texto, 
 
 Node 22 sem dependências, banco SQLite embutido, uma imagem só (amd64 e arm64). Mesmo padrão do WTA Forms.
 
+
+## Método Riqueza a Dois
+
+O material do produto está dentro do sistema, com as mesmas contas da planilha:
+
+- **Reunião semanal** guiada no WhatsApp (mande `reunião`) e no painel: olhar para trás, planejar, fechar com nota de paz.
+- **Limite da semana**: (renda − dízimo − contas fixas) ÷ semanas do mês − o que os sonhos pedem por semana. Contas fixas e parcelas não contam.
+- **Combinados do Casal**, 52 perguntas, situações difíceis, mural dos sonhos com foto, 100 depósitos, mapa de dívidas, Nosso Ano e 7 dias.
+- Textos em `server/conteudo.js`; contas em `server/metodo.js`.
+- Em **/admin → Produto e e-mail**: links da aula ao vivo, da consultoria e do material, e se o conteúdo de fé começa ligado para casais novos.
+
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
 

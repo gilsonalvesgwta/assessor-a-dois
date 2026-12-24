@@ -17,7 +17,7 @@ test('frases do dia a dia', () => {
   a.equal(l('paguei a luz 180').tipo, 'pagar_conta'); a.equal(l('ontem gastei 45,90 no ifood').lancamentos[0].data, '2027-01-13'); a.equal(l('recebo 900 toda sexta').tipo_conta, 'receita'); a.equal(l('recebo 900 toda sexta').frequencia, 'semanal'); a.equal(l('quanto podemos gastar?').assunto, 'livre'); a.equal(l('me lembra de pagar o IPTU dia 20 às 14h').hora, '14:00'); a.equal(interpretar('como faço pra investir em bitcoin?', ctx).certeza, null);
 });
 test('começo da conversa: renda, contas, sonho e convite', async () => {
-  const c = dom.criarCasal({ nome: 'Ana', telefone: '21988880001' }); const m = dom.membros(c.id)[0]; a.match(await diz(m, 'oi'), /Quanto entra por mês/); a.match(await diz(m, 'recebo 4200 todo dia 5'), /contas fixas da casa/); const r = await diz(m, 'aluguel 1500 dia 10, luz 180 dia 15 e internet 100 dia 20'); a.match(r, /Aluguel/); a.match(r, /Qual sonho/); a.match(await diz(m, 'juntar 6 mil para viajar até dezembro'), /Tudo pronto/);
+  const c = dom.criarCasal({ nome: 'Ana', telefone: '21988880001' }); const m = dom.membros(c.id)[0]; a.match(await diz(m, 'oi'), /Quanto entra por mês/); a.match(await diz(m, 'recebo 4200 todo dia 5'), /contas fixas da casa/); const r = await diz(m, 'aluguel 1500 dia 10, luz 180 dia 15 e internet 100 dia 20'); a.match(r, /Aluguel/); a.match(r, /dízimo/); a.match(await diz(m, 'não'), /Qual sonho/); a.equal(dom.casal(c.id).dizimo, 0); a.match(await diz(m, 'juntar 6 mil para viajar até dezembro'), /Tudo pronto/);
   a.equal(dom.contexto(m).contas.length, 4); a.equal(dom.metas(c.id)[0].alvo, 600000); a.equal(dom.membro(m.id).etapa, null); a.equal(an.mes(c.id).livre, 420000 - 178000);
 });
 test('conta de quanto sobra: parcelas, contas, metas e reserva', () => {

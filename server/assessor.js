@@ -1,13 +1,15 @@
 /* A conversa: recebe o que a pessoa mandou e devolve UMA resposta (cada mensagem a mais custa na API oficial). */
 const { um, todos, rodar, transacao, cfg, registrar, agoraSql } = require('./db');
 const { interpretar, acharNome, lerData, A_PAGAR, A_RECEBER } = require('./interprete');
-const { semAcento, reconhecer } = require('./categorias');
+const { semAcento, reconhecer, temTermo } = require('./categorias');
 const { fmt, lerNumero } = require('./dinheiro');
 const { canonico } = require('./telefone');
 const D = require('./datas');
 const dom = require('./dominio');
 const an = require('./analise');
 const ia = require('./ia');
+const mt = require('./metodo');
+const ct = require('./conteudo');
 const imp = require('./importar');
 
 const nomeCat = (casalId, ref, tipo) => dom.resolverCategoria(casalId, ref, tipo).nome;
@@ -23,27 +25,28 @@ function fraseLivre(casalId) {
 const PERGUNTAS = {
   renda: '*Quanto entra por mês para você, e em que dia?*\nExemplo: _salário 4200 todo dia 5_. Se recebe por semana: _900 toda sexta_.',
   contas: '*Quais são as contas fixas da casa?* Pode mandar tudo num áudio só.\nExemplo: _aluguel 1500 dia 10, luz 180 dia 15, internet 100 dia 20_.',
+  dizimo: '*Vocês separam o dízimo?* Se sim, me diga a porcentagem, como _10%_. Ele vira a primeira linha do orçamento de vocês. Se não, responda _não_.',
   sonho: '*Qual sonho vocês querem realizar juntos?*\nExemplo: _juntar 5 mil para viajar até dezembro_.',
 };
 const PULAR = '\n\nSe preferir, responda *pular*.';
 function boasVindas(m) {
   const c = dom.casal(m.casal_id);
   if (m.lugar === 2) { const p = dom.parceiro(m); return `Oi, ${m.nome}! Eu sou a ${cfg('assistente_nome')}. Agora você e ${p.nome} cuidam do dinheiro juntos por aqui.\n\nÉ só me contar o que gastou, por texto, áudio ou foto do cupom. Se for algo só seu, diga *particular*: ${p.nome} vê o valor, nunca o detalhe.\n\n${PERGUNTAS.renda}${PULAR}`; }
-  return `Oi, ${m.nome}! Eu sou a ${cfg('assistente_nome')}, do ${cfg('produto_nome')}. Vou organizar o dinheiro de vocês dois por aqui: você me conta, eu cuido da planilha.\n\nSão 3 perguntas rápidas.\n\n${PERGUNTAS.renda}${PULAR}`;
+  return `Oi, ${m.nome}! Eu sou a ${cfg('assistente_nome')}, do ${cfg('produto_nome')}. Vou organizar o dinheiro de vocês dois por aqui: você me conta, eu cuido da planilha.\n\nSão ${c.fe ? 4 : 3} perguntas rápidas.\n\n${PERGUNTAS.renda}${PULAR}`;
 }
 function textoConvite(m) {
   const c = dom.casal(m.casal_id); if (dom.parceiro(m)) return `Você e ${dom.parceiro(m).nome} já estão conectados.`;
   const link = dom.linkConvite(c);
   return `💌 Encaminhe para o seu par entrar com você:\n${link || `Mande para este número a mensagem: *Entrar ${c.convite}*`}`;
 }
+const quandoReuniao = (c) => `${[0, 6].includes(c.reuniao_dia) ? 'todo' : 'toda'} ${D.DIAS[c.reuniao_dia]} às ${c.reuniao_hora}h`;
 function proximaEtapa(m, atual) {
-  atual = base(atual); const ordem = m.lugar === 2 ? ['renda'] : ['renda', 'contas', 'sonho'];
+  atual = base(atual); const ordem = m.lugar === 2 ? ['renda'] : dom.casal(m.casal_id).fe ? ['renda', 'contas', 'dizimo', 'sonho'] : ['renda', 'contas', 'sonho'];
   const prox = ordem[ordem.indexOf(atual) + 1] || null;
   rodar('UPDATE membros SET etapa=? WHERE id=?', prox, m.id); m.etapa = prox;
-  if (prox === 'contas') return `${PERGUNTAS.contas}${PULAR}`;
-  if (prox === 'sonho') return `${PERGUNTAS.sonho}${PULAR}`;
+  if (prox) return `${PERGUNTAS[prox]}${PULAR}`;
   const conv = m.lugar === 1 && !dom.parceiro(m) ? `\n\n${textoConvite(m)}` : '';
-  return `Tudo pronto! ${fraseLivre(m.casal_id)}\n\nDaqui para frente, me mande cada gasto na hora: _mercado 85_, um áudio ou a foto do cupom.${conv}`;
+  return `Tudo pronto! ${fraseLivre(m.casal_id)}\n\nDaqui para frente, me mande cada gasto na hora: _mercado 85_, um áudio ou a foto do cupom.${m.lugar === 1 ? `\n\nUma vez por semana vocês fazem a *reunião* de 30 minutos. Está marcada para ${quandoReuniao(dom.casal(m.casal_id))}. Para mudar, me diga: _reunião quarta 20h_.` : ''}${conv}`;
 }
 
 /* ---------- execução das ações ---------- */
@@ -52,6 +55,8 @@ function executar(m, acoes, origem) {
   for (const a of acoes) {
     try {
       if (a.tipo === 'lancar') {
+        const fat = !a.confirmada && a.lancamentos.find((i) => i.descricao === 'Fatura do cartão'); const nCartao = fat ? um("SELECT COUNT(*) n FROM lancamentos WHERE casal_id=? AND tipo='despesa' AND data>=? AND forma IS NOT NULL AND forma NOT IN ('pix','debito','dinheiro','boleto') AND forma NOT LIKE '%conta%' AND forma NOT LIKE '%bito%' AND forma NOT LIKE '%pix%' AND forma NOT LIKE '%dinheiro%' AND forma NOT LIKE '%boleto%'", c.id, D.somarDias(hoje, -40)).n : 0;
+        if (nCartao >= 3) { dom.guardarPendencia(m, 'fatura', { itens: a.lancamentos }); partes.push(`Vocês já anotaram ${nCartao} compras no cartão neste período. Se eu lançar a fatura de ${f(fat.valor)}, o gasto conta duas vezes.\n\nLanço mesmo assim? Responda *sim* ou *não*.`); continue; }
         const r = lancarComContas(m, a.lancamentos, origem); partes.push(r); mostraLivre = true;
       } else if (a.tipo === 'pagar_conta') {
         const r = dom.pagarConta(m, a.conta_id, { valor: a.valor, origem }); dom.limparPendencia(m);
@@ -65,12 +70,12 @@ function executar(m, acoes, origem) {
         const quando = k.frequencia === 'semanal' ? `toda ${D.DIAS[k.dia]}`.replace('toda sábado', 'todo sábado').replace('toda domingo', 'todo domingo') : k.frequencia === 'anual' ? `todo ano, dia ${k.dia}` : `todo dia ${k.dia}`;
         partes.push(`${k.tipo === 'receita' ? '💰' : '📌'} *${k.nome}*: ${f(k.valor)}, ${quando}${k.atualizada ? ' (atualizada)' : ''}.${a.sem_dia ? '\n*Que dia vence?* Usei o dia 10 por enquanto; responda só o dia, como _dia 5_.' : ''}`); if (a.sem_dia) dom.guardarPendencia(m, 'vencimento', { conta_id: k.id, nome: k.nome, mensal: true });
       } else if (a.tipo === 'criar_meta') {
-        const x = dom.criarMeta(m, a); partes.push(`🎯 Meta criada: *${x.nome}*, ${f(x.alvo)}${x.prazo ? ` até ${D.nomeMes(x.prazo.slice(0, 7))} de ${x.prazo.slice(0, 4)}. São ${f(x.por_mes)} por mês` : ''}.\nQuando separarem algum valor, me diga: _guardei 200_.`);
+        const x = dom.criarMeta(m, a); partes.push(`🎯 Meta criada: *${x.nome}*, ${f(x.alvo)}${x.prazo ? ` até ${D.nomeMes(x.prazo.slice(0, 7))} de ${x.prazo.slice(0, 4)}. São ${f(x.por_semana)} por semana` : ''}.\nQuando separarem algum valor, me diga: _guardei 200_.`);
       } else if (a.tipo === 'guardar') {
         const ms = dom.metas(c.id); const id = a.meta_id || (ms.length === 1 ? ms[0].id : null);
         if (!ms.length) partes.push(`Vocês ainda não têm uma meta. Me diga assim: _juntar 5 mil para viajar até dezembro_.`);
         else if (!id) { dom.guardarPendencia(m, 'escolher_meta', { valor: a.valor }); partes.push(`Para qual meta vão os ${f(a.valor)}?\n${ms.map((x) => `• ${x.nome}`).join('\n')}`); }
-        else { const r = dom.guardar(m, id, a.valor); dom.guardarPendencia(m, 'ultimo', { aporte: r.lote }); partes.push(`🎯 ${f(a.valor)} guardados para *${r.meta.nome}*. ${r.meta.falta ? `Vocês já têm ${f(r.meta.guardado)} (${r.meta.pct}%), faltam ${f(r.meta.falta)}.` : 'Meta completa. Parabéns para vocês dois! 🎉'}`); }
+        else { const r = dom.guardar(m, id, a.valor); dom.guardarPendencia(m, 'ultimo', { aporte: r.lote }); const ds = mt.desafio(id); partes.push(`🎯 ${f(a.valor)} guardados para *${r.meta.nome}*. ${r.meta.falta ? `Vocês já têm ${f(r.meta.guardado)} (${r.meta.pct}%), faltam ${f(r.meta.falta)}.` : 'Meta completa. Parabéns para vocês dois! 🎉'}${ds ? `\n${r.riscados ? `Risquei ${r.riscados} ${r.riscados === 1 ? 'quadradinho' : 'quadradinhos'}` : 'Desafio dos 100 depósitos'}: ${ds.feitos} de 100.` : ''}`); }
       } else if (a.tipo === 'limite') {
         const k = dom.definirLimite(c.id, a.categoria, a.valor); const g = an.mes(c.id).limites.find((x) => x.id === k.id);
         partes.push(`Limite de *${k.nome}*: ${f(a.valor)} por mês. ${g ? `Neste mês já foram ${f(g.gasto)}.` : ''} Aviso quando chegar perto.`.replace('  ', ' '));
@@ -84,7 +89,7 @@ function executar(m, acoes, origem) {
       } else if (a.tipo === 'desfazer') {
         const r = dom.desfazer(m); partes.push(r.length ? `Apagado: ${lista(r.slice(0, 5).map((x) => `${x.descricao} (${f(x.valor)})`))}${r.length > 5 ? ` e mais ${r.length - 5}` : ''}.` : 'Não há nada recente seu para apagar.');
       } else if (a.tipo === 'combinado') {
-        rodar('INSERT INTO combinados(casal_id,semana,texto) VALUES(?,?,?)', c.id, D.segundaDaSemana(hoje), a.texto.slice(0, 300)); partes.push(`🤝 Combinado anotado: _${a.texto}_\nNo domingo eu lembro vocês dois.`);
+        rodar('INSERT INTO combinados(casal_id,semana,texto) VALUES(?,?,?)', c.id, D.segundaDaSemana(hoje), a.texto.slice(0, 300)); partes.push(`🤝 Combinado anotado: _${a.texto}_\nNa reunião eu pergunto se deu certo.`);
       } else if (a.tipo === 'consulta') partes.push(consultar(m, a));
       else if (a.tipo === 'painel') partes.push(`Seu painel, já com a entrada liberada por 30 minutos (não encaminhe este link):\n${dom.linkPainel(m)}`);
       else if (a.tipo === 'convidar') partes.push(textoConvite(m));
@@ -92,6 +97,7 @@ function executar(m, acoes, origem) {
       else if (a.tipo === 'falta_nome') { dom.guardarPendencia(m, 'falta_nome', { valor: a.valor }); partes.push(`${f(a.valor)} de quê? Me diga só o que foi: _mercado_.`); }
       else if (a.tipo === 'falta_valor') { dom.guardarPendencia(m, 'falta_valor', { nome: a.nome, categoria: a.categoria }); partes.push(`Quanto foi *${a.nome}*? Me diga só o valor: _85_.`); }
       else if (a.tipo === 'nada_feito') { const k = acharNome(a.texto, dom.contexto(m).contas); partes.push(k ? `Certo, *${k.nome}* continua em aberto.` : 'Certo, não anotei nada.'); }
+      else if (METODO[a.tipo]) partes.push(METODO[a.tipo](m, a, c, f));
       else if (a.tipo === 'conversar') partes.push(a.resposta);
       else if (a.tipo === 'ajuda') partes.push(AJUDA());
       else if (a.tipo === 'saudacao') partes.push(`Oi, ${m.nome}! ${fraseLivre(c.id)}\n\nMe conte um gasto ou mande *ajuda* para ver o que eu faço.`);
@@ -134,10 +140,14 @@ function lancarComContas(m, itens, origem) {
       linhas.push(`${i.tipo === 'receita' ? '💰' : i.particular ? '🔒' : '✅'} *${i.descricao || cat}*: ${f(i.valor)}${n > 1 ? ` em ${n}x de ${f(Math.floor(i.valor / n))}` : ''}${semAcento(cat) !== semAcento(i.descricao) ? ` · ${cat}` : ''}${dia}`);
     }
     if (resto.some((i) => i.descricao === 'Fatura do cartão')) linhas.push('\nSe vocês já anotam cada compra do cartão, responda *desfazer* para não contar duas vezes.');
+    const extra = resto.find((i) => i.tipo === 'receita' && i.categoria && i.categoria.chave === 'extra'); if (extra) linhas.push('\nNa reunião, decidam juntos quanto disso vai para os sonhos.');
     if (repetidos.length) linhas.push(`\n${dom.parceiro(m).nome} já anotou ${f(repetidos[0].valor)} igual a este. Se for o mesmo gasto, responda *desfazer*.`);
     const ids = new Set(resto.filter((i) => i.tipo === 'despesa' && !i.particular).map((i) => dom.resolverCategoria(c.id, i.categoria, 'despesa').id));
     for (const l of an.mes(c.id).limites) if (ids.has(l.id) && l.pct >= 80) linhas.push(`\n⚠️ ${l.nome}: ${f(l.gasto)} de ${f(l.limite)} (${l.pct}% do limite).`);
   }
+  const pl = mt.plano(c.id, D.segundaDaSemana(hoje));
+  if (pl.limite && resto.some((i) => i.tipo === 'despesa' && (i.parcelas || 1) === 1 && i.data >= D.segundaDaSemana(hoje))) { const s = mt.semana(c.id, pl.semana); linhas.push(`\n${s.dentro ? 'Na semana' : '⚠️ Passou do limite da semana'}: ${f(s.variaveis)} de ${f(s.limite)}.`); }
+  if (c.dizimo && itens.some((i) => i.tipo === 'receita')) linhas.push(`Dízimo (${c.dizimo}%): ${f(Math.round((an.soma(itens.filter((i) => i.tipo === 'receita')) * c.dizimo) / 100))}. Já separei da conta de vocês; quando entregar, me diga: _dízimo_ e o valor.`);
   if (linhas.length > 14) return `✅ ${itens.length} lançamentos anotados, ${f(an.soma(itens.filter((i) => i.tipo === 'despesa')))} em gastos.`;
   return linhas.join('\n');
 }
@@ -174,23 +184,118 @@ function consultar(m, a) {
     return `*${k.nome}* ${p.nome}: *${f(an.soma(g))}* em ${g.length} ${g.length === 1 ? 'gasto' : 'gastos'}.${k.limite && p.mes ? ` O limite é ${f(k.limite)}.` : ''}\n${g.slice(0, 5).map((l) => `• ${D.curta(l.data)} ${l.descricao}, ${f(l.valor)}`).join('\n')}`;
   }
   if (a.assunto === 'dicas') { const ds = an.dicas(c.id).slice(0, 3); return ds.length ? `💡 *Por onde começar*\n\n${ds.map((d) => `*${d.titulo}*\n${d.texto}`).join('\n\n')}` : 'Ainda tenho pouca informação para uma dica que valha a pena. Continue anotando os gastos por alguns dias e eu volto com sugestões.'; }
-  if (a.assunto === 'conversa') return pautaTexto(m);
+  if (a.assunto === 'conversa') return iniciarReuniao(m);
   return resumoTexto(m, p);
 }
-function pautaTexto(m) {
-  const p = an.pauta(m.casal_id); const f = (v) => fmt(v, dom.casal(m.casal_id).moeda);
-  return `☕ *Conversa de 10 minutos*\n\n1. *O que deu certo.* ${p.bom}\n\n2. *O ponto da semana.* ${p.atencao.titulo}. ${p.atencao.texto}\n\n3. *Uma decisão só.* ${p.pergunta}${p.anterior ? `\n\nNo último combinado vocês disseram: _${p.anterior.texto}_. Deu certo?` : ''}\n\nQuando decidirem, me mande: _combinamos que…_`;
+/* ---------- reunião semanal guiada ----------
+   Um passo por mensagem. Quem mudar de assunto no meio é atendido e a pergunta volta. */
+function passosReuniao(m, d) {
+  const c = dom.casal(m.casal_id); const r = mt.reuniao(m); const p = [];
+  if (!r.primeira) { p.push('deu_certo', 'escapou'); if (r.tras.combinados.some((x) => x.cumprido === null)) p.push('cumprido'); }
+  if (r.metas.length) p.push('projeto', 'guardar'); p.push('limite', 'combinado', 'paz'); return p;
 }
+function perguntaReuniao(m, d) {
+  const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); const r = mt.reuniao(m); const sg = r.frente.sugestao;
+  if (d.passo === 'deu_certo') return '*O que deu certo nesta semana?*';
+  if (d.passo === 'escapou') return `*Onde o dinheiro escapou sem vocês perceberem?*${r.tras.onde.length ? `\nO que mais pesou: ${lista(r.tras.onde.slice(0, 3).map((k) => `${k.nome.toLowerCase()} (${f(k.total)})`))}.` : ''}`;
+  if (d.passo === 'cumprido') return `*Vocês cumpriram o combinado?*\n_${r.tras.combinados.find((x) => x.cumprido === null).texto}_\nResponda _sim_ ou _não_.`;
+  if (d.passo === 'projeto') return `Agora, olhar para frente.\n\n*Para qual sonho vocês vão guardar na semana?*\n${r.metas.filter((x) => x.falta).slice(0, 6).map((x, i) => `${i + 1}. ${x.nome}${x.por_semana ? ` (${f(x.por_semana)} por semana)` : ''}`).join('\n')}`;
+  if (d.passo === 'guardar') { const x = r.metas.find((y) => y.id === d.meta_id); return `*Quanto vão guardar${x ? ` para ${x.nome}` : ''} nesta semana?*${x && x.por_semana ? `\nPara chegar na data, a conta pede ${f(x.por_semana)}. Pode ser mais ou menos: vale o que cabe na semana de vocês.` : ''}`; }
+  if (d.passo === 'limite') {
+    const oque = 'mercado, delivery, lazer e combustível'; let s = '';
+    if (sg.motivo === 'renda') s = 'Ainda não sei quanto entra por mês, por isso não consigo sugerir.'; else if (sg.motivo === 'fixas') s = 'As contas fixas passam do que entra. Vale olhar uma por uma no painel.'; else if (sg.motivo === 'metas') s = `As metas pedem mais do que cabe: sem elas sobrariam ${f(sg.sem_metas)} por semana. Aumentem o prazo ou reduzam o valor de alguma.`; else s = `Minha sugestão: *${f(sg.valor)}*, o que sobra depois ${c.dizimo ? 'do dízimo, ' : ''}das contas fixas e dos sonhos.`;
+    return `*Qual o limite da semana para ${oque}?*\n${s}${sg.comeco ? '\nNas duas primeiras semanas, se preferirem, só anotem tudo e respondam _pular_.' : ''}`;
+  }
+  if (d.passo === 'combinado') return '*Qual é o combinado da semana?* Uma ação concreta, como _sem delivery até sexta_ ou _levar marmita 3 dias_.';
+  return `Fechamento. Cada um diz ao outro *um agradecimento*.\n\nPergunta da semana, para os dois responderem com calma:\n💬 _${r.pergunta.texto}_${c.fe ? '\n\nTerminem entregando a semana e os sonhos a Deus, em oração.' : ''}\n\n*De 0 a 10, quanta paz você sentiu com o dinheiro nesta semana?*`;
+}
+function iniciarReuniao(m) {
+  const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); const r = mt.reuniao(m); const passos = passosReuniao(m); const d = { passo: passos[0], passos, tras: r.tras.semana, frente: r.frente.semana, meta_id: null, inicio: Date.now() };
+  dom.guardarPendencia(m, 'reuniao', d); const abre = r.primeira ? '☕ *Primeira reunião de vocês*\nAinda não há semana para olhar. Vamos planejar a próxima.' : `☕ *Reunião da semana* (${D.curta(r.tras.semana)} a ${D.curta(r.tras.fim)})\nAqui ninguém acusa ninguém: vocês dois contra o problema.\n\n${linhasSemana(r.tras, f)}\n\nSe faltou anotar algo, me mande agora mesmo.`;
+  return `${abre}\n\n${perguntaReuniao(m, d)}\n\nResponda *pular* para seguir ou *parar* para sair.`;
+}
+/* Repetição curta da pergunta, depois de outro assunto */
+function perguntaCurta(m, d) { const t = perguntaReuniao(m, d).replace(/^Agora, olhar para frente\.\n\n/, ''); const n = t.match(/\*[^*]+\*/g) || [t]; return ['projeto', 'cumprido'].includes(d.passo) ? t : d.passo === 'paz' ? n.pop() : n[0]; }
+/* "viagem" encontra o sonho "Viajar" */
+function acharSonho(t, ms) { const raiz = (w) => w.slice(0, 4).replace(/j$/, 'g'); const ps = t.split(/\s+/).filter((w) => w.length > 3).map(raiz); return acharNome(t, ms) || ms.find((y) => semAcento(y.nome).split(/\s+/).some((w) => w.length > 3 && ps.includes(raiz(w)))) || null; }
+const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao']);
+/* Lê a resposta do passo. Devolve null quando o que foi dito não responde à pergunta. */
+function respostaReuniao(m, d, texto, t, t0) {
+  const c = dom.casal(m.casal_id); const aceita = t0 === 'sim' || /^(a |usa a |pode ser a )?sugestao$|^(pode ser|essa|esse|isso|fechado)$/.test(t); const palavras = t.split(/\s+/).length;
+  const numero = () => { const n = palavras <= 7 && t.match(/\d[\d.,]*(\s*mil\b)?/g); return n && n.length === 1 && !/\d\s*(h|hs|horas|dias?|%)\b/.test(t) ? lerNumero(n[0], c.moeda) : null; };
+  if (d.passo === 'cumprido') return /^(sim|s|cumprimos|conseguimos|deu certo|claro)\b/.test(t) ? { v: 1 } : /^(nao|n|mais ou menos|quase|falhamos)\b/.test(t) ? { v: 0 } : null;
+  if (d.passo === 'projeto') { const ms = dom.metas(c.id).filter((x) => x.falta && !x.realizada); const x = /^\d{1,2}$/.test(t) ? ms[+t - 1] : palavras > 6 ? null : acharSonho(t, ms) || (aceita && ms.length === 1 ? ms[0] : null); return x ? { v: x.id } : null; }
+  if (d.passo === 'guardar') { if (!aceita && t0 && COMANDOS.has(t0) && t0 !== 'guardar' || /^(ja )?(guardei|guardamos)\b/.test(t)) return null; const x = dom.metas(c.id).find((y) => y.id === d.meta_id); const v = numero() || (aceita && x ? x.por_semana : null); return v ? { v } : null; }
+  if (d.passo === 'limite') { if (!aceita && t0 && COMANDOS.has(t0) && !['limite_semana', 'limite'].includes(t0)) return null; const v = numero() || (aceita ? mt.limiteSugerido(c.id, d.frente).valor : null); return v ? { v } : null; }
+  if (d.passo === 'paz') { if (t0 && COMANDOS.has(t0) && t0 !== 'nota_paz') return null; const n = palavras <= 6 && t.match(/(?:^|\s)(10|\d)(?:[.,]\d)?(?=\s|$|\/)/); return n && !/\d\s*(dias?|h|reais)\b/.test(t) ? { v: +n[1] } : null; }
+  return COMANDOS.has(t0) && !(d.passo === 'combinado' && t0 === 'combinado') && !(t0 === 'situacao' && d.passo !== 'combinado') ? null : { v: texto }; // passos de texto livre
+}
+async function seguirReuniao(m, texto, ctx, lido, pend, origem) {
+  const c = ctx.casal; const f = (v) => fmt(v, c.moeda); const d = pend.dados; const t = semAcento(texto).trim().replace(/[!.?]+$/, ''); const a0 = lido.acoes[0]; const t0 = a0 && (lido.certeza === 'alta' || a0.tipo === 'situacao') ? a0.tipo : null;
+  if (/^(parar|sair|encerrar|cancelar|chega|depois)$/.test(t)) { dom.limparPendencia(m); return 'Paramos por aqui. O que já responderam está guardado. Para voltar, mande *reunião*.'; }
+  if (t0 === 'pausa') return executar(m, lido.acoes, origem);
+  const pula = (['pular', 'nao'].includes(t0) || /^(nada|nenhum|nenhuma|nao sei|sei la)$/.test(t)) && d.passo !== 'cumprido'; const r = pula ? null : respostaReuniao(m, d, texto, t, t0); let eco = '';
+  if (!pula && !r) { // não respondeu: atende o outro assunto e repete a pergunta uma vez
+    if (t0 === 'reuniao') return iniciarReuniao(m);
+    if (COMANDOS.has(t0)) { const dito = executar(m, lido.acoes, origem); const nova = dom.pendencia(m); if (nova && /^(vencimento|escolher_meta|fatura|falta_)/.test(nova.tipo)) return `${dito}\n\nDepois, para voltar à reunião, mande *reunião*.`; dom.guardarPendencia(m, 'reuniao', d); return `${dito}\n\n☕ Voltando à reunião: ${perguntaCurta(m, d)}`; }
+    if (!d.erro) { d.erro = true; dom.guardarPendencia(m, 'reuniao', d); return `Não entendi como resposta. ${perguntaCurta(m, d)}\n\nSe preferir, responda *pular*.`; }
+    eco = 'Vamos seguir; dá para completar depois no painel.';
+  }
+  delete d.erro;
+  if (r) {
+    if (d.passo === 'deu_certo' || d.passo === 'escapou') mt.salvarPlano(c.id, d.tras, { [d.passo]: r.v });
+    else if (d.passo === 'cumprido') { rodar('UPDATE combinados SET cumprido=? WHERE casal_id=? AND semana=? AND cumprido IS NULL', r.v, c.id, d.tras); eco = r.v ? 'Muito bom. Palavra cumprida.' : 'Tudo bem. O próximo pode ser menor e mais fácil de cumprir.'; }
+    else if (d.passo === 'projeto') { d.meta_id = r.v; mt.salvarPlano(c.id, d.frente, { meta_id: r.v }); }
+    else if (d.passo === 'guardar') { mt.salvarPlano(c.id, d.frente, { guardar: r.v }); eco = `Combinado: ${f(r.v)}.`; }
+    else if (d.passo === 'limite') { mt.salvarPlano(c.id, d.frente, { limite: r.v }); eco = `Limite da semana: ${f(r.v)}. Eu mostro quanto resta a cada gasto.`; }
+    else if (d.passo === 'combinado') { const txt = texto.replace(/^\s*(combinamos|combinado)( que|:)?\s*/i, '').trim(); rodar('INSERT INTO combinados(casal_id,semana,texto) VALUES(?,?,?)', c.id, d.frente, (txt[0] || '').toUpperCase() + txt.slice(1, 300)); }
+    else if (d.passo === 'paz') mt.darNota(m, r.v, d.tras);
+  } else if (d.passo === 'projeto') d.passos = d.passos.filter((x) => x !== 'guardar');
+  const prox = d.passos[d.passos.indexOf(d.passo) + 1];
+  if (prox) { d.passo = prox; dom.guardarPendencia(m, 'reuniao', d); return `${eco ? eco + '\n\n' : ''}${perguntaReuniao(m, d)}`; }
+  dom.limparPendencia(m); mt.salvarPlano(c.id, d.tras, { feita: true }); const w = mt.semana(c.id, d.frente); const par = dom.parceiro(m);
+  const plano = [w.projeto ? `🎯 ${w.projeto}${w.guardar ? `: guardar ${f(w.guardar)}` : ''}` : '', w.limite ? `🛒 Limite de gastos variáveis: ${f(w.limite)}` : '', w.combinados[0] ? `🤝 ${w.combinados[0].texto}` : ''].filter(Boolean).join('\n');
+  if (par && par.telefone) { const txt = `☕ *Reunião feita.* O plano da semana:\n${plano || 'Sem plano definido.'}\n\nE a sua nota de paz com o dinheiro, de 0 a 10? Responda assim: _nota de paz 8_.`; require('./canais').enfileirar(par, txt); rodar('INSERT INTO mensagens(casal_id,membro_id,telefone,canal,direcao,tipo,texto) VALUES(?,?,?,?,?,?,?)', c.id, par.id, par.telefone, cfg('canal'), 'saida', 'aviso', txt); }
+  return `✅ *Reunião feita. Parabéns para vocês dois.*\n\nO plano da semana:\n${plano || 'Sem plano definido por enquanto.'}\n\nA próxima é ${quandoReuniao(c)}.`;
+}
+
+/* ---------- comandos do método ---------- */
+function textoSituacao(s) { return `*${s.titulo}*\n${s.acontece}\n\nUm jeito de começar a conversa:\n_${s.fala}_\n\n*Caminho:* ${s.caminho}\n\nEscolham uma hora calma. Se esquentar, qualquer um diz *pausa*.`; }
+function textoDia(m, n) {
+  const d = ct.DIAS[n - 1]; const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); let extra = '';
+  if (d.mostra === 'fase') { const x = mt.fase(c.id); extra = `\n\nA fase de vocês hoje: *${x.nome}*. ${x.texto}`; }
+  if (d.mostra === 'dizimo') { const r = mt.renda(c.id); extra = r.valor ? `\n\nPara a renda de vocês, 10% são ${f(Math.round(r.valor / 10))} por mês. Se decidirem, me diga: _nosso dízimo é 10%_.` : ''; }
+  if (d.mostra === 'primicia') { const p = mt.primicia(c.id); extra = p.valor ? `\n\nA primícia de vocês seria *${f(p.valor)}*: ${p.como}.` : ''; }
+  if (d.mostra === 'antes') { const a = (mt.jornada(m).respostas[1] || {}); extra = a.retrato || a.nota_paz !== undefined ? `\n\nNo Dia 1 você escreveu: _${a.retrato || 'sem frase'}_${a.nota_paz !== undefined ? `. Nota de paz: ${a.nota_paz}` : ''}. E hoje?` : ''; const cv = mt.convites(); if (cv.aula) extra += `\n\nAula ao vivo: como construir patrimônio usando o crédito de forma inteligente. ${cv.aula}`; }
+  return `✨ *Dia ${n} de 7. ${d.titulo}*\n\n${d.gancho}\n\n${d.ideia.join('\n')}\n\n_${d.verso[1]}_\n${d.verso[0]}${extra}\n\n*Atividade de hoje: ${d.atividade.toLowerCase()}*\n${d.campos.map(([, q]) => `• ${q}`).join('\n')}${d.paz ? '\n• Sua nota de paz com o dinheiro, de 0 a 10' : ''}\n\nResponda com calma no painel, em *7 dias* (só você vê). Quando terminar, me mande *feito*.`;
+}
+const METODO = {
+  reuniao: (m) => iniciarReuniao(m),
+  marcar_reuniao: (m, a, c) => { const h = a.hora !== null && a.hora >= 6 && a.hora <= 22 ? a.hora : c.reuniao_hora; rodar('UPDATE casais SET reuniao_dia=?, reuniao_hora=? WHERE id=?', a.dia, h, c.id); return `☕ Reunião marcada: ${quandoReuniao({ reuniao_dia: a.dia, reuniao_hora: h })}. Eu chamo vocês dois.`; },
+  nota_paz: (m, a) => { const n = mt.darNota(m, a.valor); const p = dom.parceiro(m); return `Anotado: *${n}* de paz nesta semana.${n <= 4 ? ' Obrigada por ser sincero. Levem isso para a conversa: o que tirou a paz de vocês?' : n >= 8 ? ' Que bom. O que ajudou? Vale repetir.' : ''}${p ? '' : ''}`; },
+  pausa: () => '⏸️ *Pausa.* Está tudo bem parar.\n\nVocês estão do mesmo lado. O problema é o problema, não a pessoa.\n\nNada de decidir com raiva. Respirem, façam outra coisa e voltem a este assunto em até 24 horas. Se quiser, me diga: _me lembra de conversar amanhã às 20h_.',
+  pergunta: (m) => { const p = mt.reuniao(m).pergunta; return `💬 *Pergunta da semana* (${p.tema.toLowerCase()})\n\n_${p.texto}_\n\nOs dois respondem. Quem não estiver falando só escuta. Não existe resposta certa.`; },
+  nosso_ano: (m, a, c, f) => { const y = mt.ano(c.id, D.hoje(c.fuso).slice(0, 4)); const vs = y.meses.filter((x) => x.entrou || x.saiu || x.guardado || x.paz !== null); if (!vs.length) return 'O ano de vocês começa a aparecer aqui depois dos primeiros lançamentos.'; return `📖 *Nosso ano, ${y.ano}*\nGuardado: *${f(y.total.guardado)}*${y.total.paz !== null ? `\nNota de paz média: ${String(y.total.paz).replace('.', ',')}` : ''}\n${y.total.sobrou >= 0 ? 'Sobrou' : 'Faltou'}: ${f(Math.abs(y.total.sobrou))}\n\n${vs.slice(-6).map((x) => `• ${x.nome}: guardaram ${f(x.guardado)}${x.paz !== null ? `, paz ${String(x.paz).replace('.', ',')}` : ''}`).join('\n')}${y.padroes[0] ? `\n\n*${y.padroes[0].titulo}.* ${y.padroes[0].texto}` : ''}\n\nO ano inteiro está no painel: mande *painel*.`; },
+  jornada: (m, a, c) => { if (!c.fe) return 'Os 7 dias são de princípios bíblicos sobre dinheiro. Para receber, ligue o conteúdo de fé em Ajustes, no painel.'; mt.comecarJornada(c.id); const j = mt.jornada(m); const n = Array.from({ length: j.liberado }, (_, i) => i + 1).find((x) => !j.feitos.includes(x)); return n ? textoDia(m, n) : j.liberado < 7 ? `Você está em dia. O dia ${j.liberado + 1} chega amanhã de manhã.` : 'Você completou os 7 dias. 💚 Tudo o que escreveu está no painel, em *7 dias*.'; },
+  feito: (m, a, c) => { const j = mt.jornada(m); const n = Array.from({ length: j.liberado }, (_, i) => i + 1).find((x) => !j.feitos.includes(x)); if (!n) return 'Tudo certo por aqui. 💚'; mt.salvarDia(m, n, {}, true); return n === 7 ? '✨ *Você completou os 7 dias.* Obrigada por caminhar até aqui.\n\nAgora é o básico bem feito: anotar todo dia e a reunião toda semana.' : `✨ Dia ${n} concluído. ${n < j.liberado ? 'Mande *7 dias* para o próximo.' : `Amanhã: _${ct.DIAS[n].titulo}_.`}`; },
+  acordos: (m, a, c, f) => { const ac = c.acordos.itens || {}; const vs = ct.ACORDOS.filter((x) => ac[x.id] && ac[x.id].sim && (c.fe || !x.fe)); return vs.length ? `🤝 *Combinados do Casal*\n${c.acordos.proposito ? `Nosso dinheiro existe para: _${c.acordos.proposito}_\n` : ''}\n${vs.map((x) => `• ${fraseAcordo(x, ac[x.id], f)}`).join('\n')}` : 'Vocês ainda não preencheram os Combinados do Casal. É uma noite tranquila que evita muita discussão: mande *painel* e abra *Reunião › Combinados*.'; },
+  primicia: (m, a, c, f) => { const p = mt.primicia(c.id); return p.valor ? `A primícia de vocês é *${f(p.valor)}*: ${p.como}.` : 'Preciso saber quanto entra por mês para calcular. Me diga assim: _salário 4200 todo dia 5_.'; },
+  dizimo: (m, a, c, f) => { if (a.pct !== undefined) { if (a.pct > 50) return 'Confira a porcentagem. O comum é 10%.'; rodar('UPDATE casais SET dizimo=? WHERE id=?', a.pct, c.id); if (!a.pct) return 'Certo, não vou separar o dízimo da conta.'; } const d = an.mes(c.id).dizimo; return d ? `Dízimo (${d.pct}%): ${f(d.total)} em ${an.mes(c.id).nome}. ${d.doado ? `Já entregaram ${f(d.doado)}. ` : ''}${d.falta ? `Faltam *${f(d.falta)}*, que já estão separados da conta de vocês.` : 'Tudo entregue.'}` : 'Vocês não definiram o dízimo. Para eu separar todo mês, me diga: _nosso dízimo é 10%_.'; },
+  projeto_semana: (m, a, c, f) => { const x = acharSonho(semAcento(a.nome), dom.metas(c.id)); if (!x) return `Não achei esse sonho.${dom.metas(c.id).length ? ` Vocês têm: ${lista(dom.metas(c.id).map((y) => y.nome))}.` : ' Crie primeiro, assim: _juntar 5 mil para viajar até dezembro_.'}`; mt.salvarPlano(c.id, D.segundaDaSemana(D.hoje(c.fuso)), { meta_id: x.id }); return `🎯 O sonho desta semana é *${x.nome}*.${x.por_semana ? ` A conta pede ${f(x.por_semana)} por semana.` : ''}`; },
+  limite_semana: (m, a, c, f) => { const seg = D.segundaDaSemana(D.hoje(c.fuso)); if (a.valor) mt.salvarPlano(c.id, seg, { limite: a.valor }); const w = mt.semana(c.id, seg); if (w.limite) return `🛒 Limite da semana: ${f(w.limite)}. Vocês usaram ${f(w.variaveis)}; ${w.dentro ? `restam *${f(w.limite - w.variaveis)}* até domingo` : `passou ${f(w.variaveis - w.limite)}`}.`; const s = mt.limiteSugerido(c.id, seg); return `Nesta semana os gastos variáveis somam *${f(w.variaveis)}*.${s.valor ? ` Minha sugestão de limite é ${f(s.valor)}. Para definir: _limite da semana ${Math.floor(s.valor / 100)}_.` : ''}`; },
+  situacao: (m, a) => { if (a.perigo) return 'O que você contou é sério, e não é culpa sua. Aqui eu não vou sugerir uma conversa sobre dinheiro.\n\nSe você está em perigo agora, ligue *190*. Para orientação, de graça e em sigilo, ligue *180*. Se puder, conte para alguém de confiança.\n\nSe a pessoa tem acesso ao seu celular, apague esta conversa.'; const s = ct.SITUACOES.find((x) => x.chave === a.chave); if (s) return textoSituacao(s); return `Falar de dinheiro em casal é difícil mesmo, e se aprende.\n\n${ct.PRINCIPIOS.slice(0, 4).map(([t, x]) => `*${t}.* ${x}`).join('\n')}\n\nTerminem com um combinado e me mandem: _combinamos que…_`; },
+};
+function fraseAcordo(x, v, f) { return `${x.antes}${x.campo ? ` ${x.campo === 'valor' ? f(+v.valor || 0) : v.valor || '…'}` : ''}${x.depois ? ` ${x.depois}` : x.campo ? '.' : ''}`; }
 function semanalTexto(m) {
-  const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); const hoje = D.hoje(c.fuso); const seg = D.segundaDaSemana(hoje);
-  const g = an.lancs(c.id, seg, hoje).filter((l) => l.tipo === 'despesa'); const ant = an.lancs(c.id, D.somarDias(seg, -7), D.somarDias(seg, -1)).filter((l) => l.tipo === 'despesa'); const total = an.soma(g); const antes = an.soma(ant);
-  const prox = dom.ocorrencias(c.id, D.somarDias(hoje, 1), D.somarDias(hoje, 7), 'despesa').filter((o) => !o.paga); const dica = an.dicas(c.id)[0]; const comb = um('SELECT texto FROM combinados WHERE casal_id=? AND semana=? ORDER BY id DESC LIMIT 1', c.id, seg);
-  let t = `📒 *A semana de vocês*\n\nGastos: *${f(total)}*${antes ? ` (${total <= antes ? f(antes - total) + ' a menos' : f(total - antes) + ' a mais'} que na semana passada)` : ''}\n${an.porCategoria(g).slice(0, 4).map((k) => `• ${k.nome}: ${f(k.total)}`).join('\n')}`;
+  const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); const hoje = D.hoje(c.fuso); const w = mt.semana(c.id, mt.semanas(hoje).tras);
+  const prox = dom.ocorrencias(c.id, D.somarDias(hoje, 1), D.somarDias(hoje, 7), 'despesa').filter((o) => !o.paga); const dica = an.dicas(c.id)[0];
+  let t = `📒 *A semana de vocês*\n${linhasSemana(w, f)}`;
   if (prox.length) t += `\n\n*Vence nos próximos 7 dias:* ${f(an.soma(prox))}\n${prox.slice(0, 5).map((o) => `• ${D.curta(o.data)} ${o.nome}, ${f(o.valor)}`).join('\n')}`;
   if (dica) t += `\n\n💡 *${dica.titulo}*\n${dica.texto}`;
-  if (comb) t += `\n\n🤝 Combinado da semana: _${comb.texto}_`;
-  return `${t}\n\n${fraseLivre(c.id)}\n\nMande *conversa* para a pauta de 10 minutos de vocês dois.`;
+  if (w.combinados[0]) t += `\n\n🤝 Combinado da semana: _${w.combinados[0].texto}_`;
+  return `${t}\n\n${fraseLivre(c.id)}\n\n☕ Está na hora da reunião de vocês. Sentem juntos e um dos dois responde *reunião*. São 30 minutos.`;
 }
+const linhasSemana = (w, f) => [`Entrou: ${f(w.entrou)}`, `Saiu: ${f(w.saiu)}`, `Gastos variáveis: *${f(w.variaveis)}*${w.limite ? ` de ${f(w.limite)} (${w.dentro ? 'dentro do limite ✅' : 'passou do limite ⚠️'})` : ''}`, w.guardado ? `Guardado: ${f(w.guardado)}` : '', ...w.onde.slice(0, 3).map((k) => `• ${k.nome}: ${f(k.total)}`)].filter(Boolean).join('\n');
 function mensalTexto(m, mes) {
   const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); const r = an.mes(c.id, mes); const s = r.recebido - r.gasto; const ap = r.guardado;
   return `📅 *${r.nome[0].toUpperCase() + r.nome.slice(1)} fechou*\n\nEntrou: ${f(r.recebido)}\nSaiu: ${f(r.gasto)}\n${s >= 0 ? `Sobrou: *${f(s)}*` : `Faltou: *${f(-s)}*`}${ap ? `\nGuardado para os sonhos: ${f(ap)}` : ''}\n\n*Onde mais foi*\n${r.categorias.slice(0, 5).map((k) => `• ${k.nome}: ${f(k.total)}`).join('\n')}${r.acerto && r.acerto.valor > 100 ? `\n\n👫 ${r.acerto.de} acerta ${f(r.acerto.valor)} com ${r.acerto.para}.` : ''}\n\nO relatório completo está no painel: mande *painel*.`;
@@ -206,7 +311,8 @@ const AJUDA = () => `Me conte do seu jeito, por texto, áudio ou foto:
 *Extrato ou fatura:* mande o PDF, a foto ou o arquivo
 
 *Perguntar:* quanto podemos gastar? · resumo da semana · contas · metas · parcelas · quem pagou · dicas
-*Para os dois:* conversa · convidar · painel
+*Limite da semana:* _limite da semana 500_
+*Para os dois:* reunião · pergunta da semana · nota de paz 8 · combinados · nosso ano · 7 dias · convidar · painel
 
 Errou? Responda *desfazer* ou só o valor certo: _era 45_.`;
 
@@ -260,11 +366,14 @@ async function conversar(m, texto, ctx, origem) {
   const c = ctx.casal;
   if (m.etapa === 'inicio') { rodar("UPDATE membros SET etapa='renda' WHERE id=?", m.id); return boasVindas(m); }
   const pend = dom.pendencia(m); const lido0 = interpretar(texto, ctx); const primeiro = lido0.acoes[0] && lido0.acoes[0].tipo;
+  if (primeiro === 'situacao' && lido0.acoes[0].perigo) return executar(m, lido0.acoes, origem); // segurança vem antes de qualquer pergunta
   if (pend && pend.tipo === 'importar') {
     if (primeiro === 'sim') { const ls = pend.dados.lancamentos; dom.limparPendencia(m); dom.lancar(m, ls, 'arquivo'); return `✅ ${ls.length} lançamentos anotados. Se algo ficou na categoria errada, ajuste no painel.\n\n${fraseLivre(c.id)}`; }
     if (primeiro === 'nao') { dom.limparPendencia(m); return 'Certo, não anotei nada desse arquivo.'; }
   }
   if (pend && pend.tipo === 'escolher_meta') { const x = acharNome(semAcento(texto), ctx.metas); if (x) { dom.limparPendencia(m); return executar(m, [{ tipo: 'guardar', valor: pend.dados.valor, meta_id: x.id }], origem); } if (primeiro === 'nao') { dom.limparPendencia(m); return 'Certo, não guardei nada.'; } }
+  if (pend && pend.tipo === 'reuniao' && Date.now() - pend.dados.inicio < 6 * 3600e3) return seguirReuniao(m, texto, ctx, lido0, pend, origem);
+  if (pend && pend.tipo === 'fatura') { if (primeiro === 'sim' || /^(lancar|lanca)/.test(semAcento(texto))) { dom.limparPendencia(m); return executar(m, [{ tipo: 'lancar', lancamentos: pend.dados.itens, confirmada: true }], origem); } if (primeiro === 'nao') { dom.limparPendencia(m); return 'Certo, a fatura não entrou como gasto. As compras já estão anotadas uma a uma. Se pagou juros, multa ou anuidade, me diga só esse valor.'; } }
   // completa "50 reais" + "mercado" ou "gasolina" + "100"
   const vale = pend && Date.now() - Date.parse(pend.criado.replace(' ', 'T') + 'Z') < 30 * 60000;
   if (vale && pend.tipo === 'falta_nome' && !/\d/.test(texto) && texto.trim().split(/\s+/).length <= 8 && !['nao', 'pular', 'consulta', 'desfazer', 'ajuda', 'painel', 'saudacao', 'convidar'].includes(primeiro)) { const r = interpretar(`gastei ${(pend.dados.valor / 100).toFixed(2).replace('.', ',')} de ${texto}`, ctx); dom.limparPendencia(m); if (r.acoes.length) return executar(m, r.acoes, origem) + (m.etapa ? retomar(m) : ''); }
@@ -283,7 +392,7 @@ async function entenderEExecutar(m, texto, ctx, lido, origem, extra = '') {
   const comprida = texto.split(/[,;\n]| e /).some((p) => p.trim().split(/\s+/).length > 7) && lido.acoes.some((a) => ['lancar', 'criar_conta', 'criar_meta', 'pagar_conta', 'guardar'].includes(a.tipo));
   if (lido.certeza === 'alta' && !(comprida && ia.ligada())) return executar(m, lido.acoes, origem);
   if (ia.ligada()) {
-    try { const acoes = await ia.entender(texto, ctx, extra); if (acoes.length) return executar(m, acoes, origem); }
+    try { const acoes = await ia.entender(texto, ctx, extra); const fp = (ctx.formas || []).find((x) => temTermo(semAcento(texto), semAcento(x))); if (fp) acoes.forEach((a) => (a.lancamentos || []).forEach((l) => { l.forma = fp; })); if (acoes.length) return executar(m, acoes, origem); }
     catch (e) { if (e instanceof ia.LimiteIA && !(lido.certeza === 'baixa' && lido.aproveitavel)) throw e; if (!(e instanceof ia.LimiteIA)) registrar('erro', 'IA', e.message); }
   }
   if (lido.certeza === 'alta') return executar(m, lido.acoes, origem);
@@ -299,18 +408,20 @@ function perguntar(m) { return `Voltando: ${PERGUNTAS[base(m.etapa)]}${PULAR}`; 
 function retomar(m) {
   if (!m.etapa) return ''; const e = base(m.etapa); const n = vezes(m.etapa) + 1;
   if (dom.pendencia(m) && /^(vencimento|falta_)/.test(dom.pendencia(m).tipo)) return ''; // já há uma pergunta no ar
-  if (n > 2) { rodar('UPDATE membros SET etapa=NULL WHERE id=?', m.id); m.etapa = null; return `\n\nDepois, quando quiser, me conte ${e === 'renda' ? 'quanto entra por mês' : e === 'contas' ? 'as contas fixas' : 'o sonho de vocês'}.`; }
+  if (n > 2) { rodar('UPDATE membros SET etapa=NULL WHERE id=?', m.id); m.etapa = null; return `\n\nDepois, quando quiser, me conte ${e === 'renda' ? 'quanto entra por mês' : e === 'contas' ? 'as contas fixas' : e === 'dizimo' ? 'se separam o dízimo' : 'o sonho de vocês'}.`; }
   rodar('UPDATE membros SET etapa=? WHERE id=?', `${e}:${n}`, m.id); m.etapa = `${e}:${n}`; return `\n\n${perguntar(m)}`;
 }
 /* Estas ações respondem à pergunta feita? */
 function respondeu(e, acoes) {
   if (e === 'renda') return acoes.some((a) => a.tipo === 'criar_conta' && a.tipo_conta === 'receita' && a.frequencia !== 'unica');
+  if (e === 'dizimo') return false;
   if (e === 'contas') return acoes.some((a) => a.tipo === 'criar_conta' && a.tipo_conta === 'despesa' && a.frequencia !== 'unica');
   return acoes.some((a) => a.tipo === 'criar_meta');
 }
 /* Leitura sem IA de respostas soltas: "4200", "aluguel 1500 dia 10", "viagem 5 mil" */
 function lerResposta(e, texto, ctx) {
   const t = semAcento(texto);
+  if (e === 'dizimo') return [];
   if (A_PAGAR.test(t) || A_RECEBER.test(t) || /\b(gastei|gastamos|comprei|compramos|paguei|pagamos|abasteci|recebi|recebemos|nao)\b/.test(t)) return [];
   if (e === 'renda' || e === 'contas') {
     const r = interpretar(texto.replace(/\b(todo |todos os |no |cada )?dia (\d{1,2})\b/gi, 'todo dia $2'), ctx); const ks = r.acoes.filter((a) => a.tipo === 'criar_conta' && a.frequencia !== 'unica');
@@ -324,6 +435,11 @@ function lerResposta(e, texto, ctx) {
   return interpretar(/^(quero|queremos|meta|juntar)/i.test(texto) ? texto.replace(/^juntar/i, 'quero juntar').replace(/^(quero|queremos) (?!juntar|guardar)/i, 'meta ') : `meta ${texto}`, ctx).acoes.filter((a) => a.tipo === 'criar_meta');
 }
 async function etapa(m, texto, ctx, lido, origem) {
+  if (base(m.etapa) === 'dizimo') { // a resposta é curta: "10%", "sim", "não"
+    const t = semAcento(texto).trim(); const n = t.match(/^(?:sim[, ]*)?(?:e |de |uns |nosso dizimo e )?(\d{1,2})\s*(%|por cento)?$/); const k = lido.acoes[0] && lido.acoes[0].tipo;
+    const pct = n ? +n[1] : k === 'sim' ? 10 : k === 'dizimo' && lido.acoes[0].pct !== undefined ? lido.acoes[0].pct : null;
+    if (pct !== null && pct <= 50) { rodar('UPDATE casais SET dizimo=? WHERE id=?', pct, m.casal_id); return `${pct ? `Dízimo de ${pct}% separado antes de tudo.` : 'Certo, sem dízimo na conta.'}\n\n${proximaEtapa(m, 'dizimo')}`; }
+  }
   const e = base(m.etapa); const t0 = lido.acoes[0] && lido.acoes[0].tipo; const palavras = texto.trim().split(/\s+/).length;
   if (['pular', 'nao'].includes(t0) || /^(nao sei|sei la|qualquer coisa|nada|nao temos?|nao pensei|ainda nao)\b/.test(semAcento(texto)) && !/\d/.test(texto)) return proximaEtapa(m, e);
   if (['saudacao', 'agradecimento', 'sim'].includes(t0)) return perguntar(m);
@@ -334,7 +450,7 @@ async function etapa(m, texto, ctx, lido, origem) {
     else if (lido.certeza === 'alta' && palavras <= 8) acoes = lido.acoes;
   }
   if ((!acoes.length || palavras > 8) && ia.ligada()) {
-    try { const r = await ia.entender(texto, ctx, `\nA última pergunta do assistente foi: "${PERGUNTAS[e].replace(/[*_]/g, '')}" A mensagem pode ser a resposta ou outro assunto qualquer. Decida pelo conteúdo. ${e === 'renda' ? 'Se for a renda e não disser o dia, use dia 5.' : e === 'contas' ? 'Contas que se repetem são criar_conta mensal; sem dia dito, use dia 10.' : 'Só use criar_meta se for mesmo um sonho ou objetivo.'}`); if (r.length) acoes = r; }
+    try { const r = await ia.entender(texto, ctx, `\nA última pergunta do assistente foi: "${PERGUNTAS[e].replace(/[*_]/g, '')}" A mensagem pode ser a resposta ou outro assunto qualquer. Decida pelo conteúdo. ${e === 'renda' ? 'Se for a renda e não disser o dia, use dia 5.' : e === 'dizimo' ? 'Se responderam sobre o dízimo, use conversar.' : e === 'contas' ? 'Contas que se repetem são criar_conta mensal; sem dia dito, use dia 10.' : 'Só use criar_meta se for mesmo um sonho ou objetivo.'}`); if (r.length) acoes = r; }
     catch (x) { if (!(x instanceof ia.LimiteIA)) registrar('erro', 'IA', x.message); }
   }
   if (!acoes.length && lido.acoes.length && (lido.certeza === 'alta' || lido.aproveitavel)) acoes = lido.acoes;
@@ -374,4 +490,4 @@ async function receber(msg) {
     return { membro: m, texto: await responder(dom.membro(m.id), { texto: msg.texto, midia, tipo: msg.tipo, canal: msg.canal, externo: msg.externo }) };
   });
 }
-module.exports = { receber, responder, emOrdem, executar, semanalTexto, mensalTexto, pautaTexto, boasVindas, textoConvite, AJUDA };
+module.exports = { receber, responder, emOrdem, semanalTexto, mensalTexto, textoDia, fraseAcordo, quandoReuniao, executar, boasVindas, textoConvite, AJUDA };

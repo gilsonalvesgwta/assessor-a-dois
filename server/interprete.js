@@ -3,6 +3,7 @@
 const { lerNumero } = require('./dinheiro');
 const { semAcento, reconhecer, CATEGORIAS, temTermo, nomeCurto } = require('./categorias');
 const D = require('./datas');
+const { SITUACOES, BRIGA, PERIGO } = require('./conteudo');
 
 const NUM = String.raw`(?:r\$|us\$|\$)?\s*\d[\d.,]*\d(?:\s*mil\b|k\b)?|(?:r\$|us\$|\$)?\s*\d(?:\s*mil\b|k\b)?`;
 const SUFIXO = String.raw`(?:\s*(?:reais|real|conto|contos|pila|pilas|dolares|dolar|mangos|pau|paus|usd|brl))?`;
@@ -53,7 +54,8 @@ function periodo(t, hoje) {
 const FORMAS = [['credito', /\b(no |pelo |com o |com |em )?(cartao de credito|credito|cartao)\b/], ['debito', /\b(no |com |em )?(cartao de )?debito\b/], ['pix', /\b(no |via |por |pelo |fiz um |fiz |de )?pix\b/], ['dinheiro', /\b(em |no )(dinheiro|especie|cash)\b/], ['boleto', /\b(no |por |via )boleto\b/]];
 const VERBOS_DESPESA = /\b(gastei|gastamos|gasto|gastos|paguei|pagamos|comprei|compramos|compra|abasteci|abastecemos|torrei|saiu|foram|deu|custou|coloquei)\b/;
 const VERBOS_RECEITA = /\b(recebi|recebo|recebemos todo|ganho|entra|recebemos|ganhei|ganhamos|entrou|entraram|caiu|caiu o|vendi|vendemos|salario|deposito de|me pagaram)\b/;
-const RUIDO = /\b(gastei|gastamos|gasto|gastos|de gasto|paguei|pagamos|comprei|compramos|compra de|compra|abasteci|abastecemos|torrei|recebo|ganho|entra|recebi|recebemos|ganhei|ganhamos|entrou|entraram|caiu|vendi|vendemos|foram|foi|deu|custou|saiu|coloquei|me pagaram|reais|real|contos?|pilas?|dolares|dolar|eu|a gente|nos|acabei de|agora|assessor|meu|minha|hoje|mais|ai|la|aqui|por favor|pfv|um total de|total|valor)\b/g;
+const DERAM = /\b(maes?|pais?|sogr[ao]s?|irmao?s?|ti[ao]s?|avos?|vov?[oa]|amig[ao]s?|cunhad[ao]s?|chefe|patrao|madrinha|padrinho)\b.{0,20}\b(me|nos) (deu|deram|emprestou|emprestaram|mandou|mandaram|passou|passaram)\b/;
+const RUIDO = /\b(me pagaram|me emprestou|me emprestaram|nos emprestou|me mandou|me mandaram|me|deram|gastei|gastamos|gasto|gastos|de gasto|paguei|pagamos|comprei|compramos|compra de|compra|abasteci|abastecemos|torrei|recebo|ganho|entra|recebi|recebemos|ganhei|ganhamos|entrou|entraram|caiu|vendi|vendemos|foram|foi|deu|custou|saiu|coloquei|me pagaram|reais|real|contos?|pilas?|dolares|dolar|eu|a gente|nos|acabei de|agora|assessor|meu|minha|hoje|mais|ai|la|aqui|por favor|pfv|um total de|total|valor)\b/g;
 
 function capital(s) { return s === 'iFood' ? s : s ? s[0].toUpperCase() + s.slice(1) : s; }
 
@@ -76,10 +78,11 @@ function lerLancamento(trecho, original, hoje, ctx, tipoHerdado) {
   }
   if (!valor) return null;
   let forma = null;
-  for (const [f, re] of FORMAS) if (re.test(t) && !(f === 'credito' && /\bfatura\b/.test(trecho))) { forma = f; t = t.replace(re, ' '); break; }
+  for (const nome of ctx.formas || []) { const n = semAcento(nome); if (n.length > 2 && temTermo(trecho, n)) { forma = nome; t = t.replace(new RegExp(`(no |na |com o |com a |pelo |pela )?(cartao |conta )?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), ' '); break; } }
+  for (const [f, re] of FORMAS) if (!forma && re.test(t) && !(f === 'credito' && /\bfatura\b/.test(trecho))) { forma = f; t = t.replace(re, ' '); break; }
   if (parcelas > 1 && !forma) forma = 'credito';
   const particular = /\b(particular|so meu|so minha|pessoal|surpresa|segredo)\b/.test(t);
-  const tipo = VERBOS_RECEITA.test(trecho) && !VERBOS_DESPESA.test(trecho) ? 'receita' : (VERBOS_DESPESA.test(trecho) ? 'despesa' : tipoHerdado || 'despesa');
+  const tipo = DERAM.test(trecho) ? 'receita' : VERBOS_RECEITA.test(trecho) && !VERBOS_DESPESA.test(trecho) ? 'receita' : (VERBOS_DESPESA.test(trecho) ? 'despesa' : tipoHerdado || 'despesa');
   t = t.replace(/\b(particular|gasto particular|e particular|segredo)\b/g, ' ');
   const cat = reconhecer(trecho, tipo, ctx);
   let desc = t.replace(RUIDO, ' ').replace(/r\$|us\$|\$/g, ' ').replace(/[^a-z0-9ç&\s-]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -125,7 +128,23 @@ function interpretar(texto, ctx) {
   if (/^(painel|link|link do painel|abrir painel|acessar|acesso|entrar|site|planilha|meu painel|manda o link|dashboard)$/.test(so)) return ok({ tipo: 'painel' });
   if (/^(convidar|convite|convida|convidar (meu|minha) .*|adicionar (meu|minha) .*|link do convite)$/.test(so)) return ok({ tipo: 'convidar' });
   if (/^(dica|dicas|sugestao|sugestoes|onde posso economizar|como economizar|onde economizar|onde cortar|me da uma dica)$/.test(so)) return ok({ tipo: 'consulta', assunto: 'dicas' });
-  if (/^(conversa|conversa do casal|pauta|reuniao|reuniao do casal|hora da conversa)$/.test(so)) return ok({ tipo: 'consulta', assunto: 'conversa' });
+  // método Riqueza a Dois
+  if (/^(conversa|conversa do casal|pauta|(comecar |iniciar |fazer )?(a )?(nossa )?reuniao( do casal| semanal)?|hora da conversa|papo de grana|vamos comecar a reuniao)$/.test(so)) return ok({ tipo: 'reuniao' });
+  if ((m = t.match(/^(?:mudar |marcar |marca )?(?:a )?(?:nossa )?(?:reuniao|papo de grana)(?: do casal| semanal)?(?: para| pra| vai ser| sera| e| fica| todo| toda| na| no| de)*\s+(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira| feira)?(.*)$/))) { const h = lerHora(m[2]); return ok({ tipo: 'marcar_reuniao', dia: D.DIAS.map(semAcento).indexOf(m[1]), hora: h ? +h[0].slice(0, 2) : null }); }
+  if ((m = t.match(/^(?:minha |nossa |a )?(?:nota(?: de paz| da paz)?|paz)(?: (?:hoje|da semana|desta semana|e|foi|de|=|:))*\s*:?\s*(10|\d)(?:[.,]\d)?(?:\s*\/\s*10)?$/))) return ok({ tipo: 'nota_paz', valor: +m[1] });
+  if (/^(pausa|pausa na conversa)$/.test(so)) return ok({ tipo: 'pausa' });
+  if (/^(pergunta|pergunta da semana|perguntas)$/.test(so)) return ok({ tipo: 'pergunta' });
+  if (/^(nosso ano|resumo do ano|relatorio do ano|ano)$/.test(so)) return ok({ tipo: 'nosso_ano' });
+  if (/^((comecar |iniciar |quero |fazer )?(o |os )?(desafio( dos| de)? )?(7|sete) dias|principios( biblicos)?|jornada)$/.test(so)) return ok({ tipo: 'jornada' });
+  if (/^(feito|terminei|concluido|fiz a atividade)$/.test(so)) return ok({ tipo: 'feito' });
+  if (/^(acordos|combinados|nossos (acordos|combinados)|combinados do casal|manual|manual do casal)$/.test(so)) return ok({ tipo: 'acordos' });
+  if (/^(primicia|primicias|(qual|quanto) (e |da |fica )?(a |o )?(minha |nossa )?primicia.*)$/.test(so)) return ok({ tipo: 'primicia' });
+  if ((m = t.match(/^(?:nosso |meu |o )?dizimo (?:e |de |sera |vai ser |= ?)*(\d{1,2})\s*(?:%|por cento)$/))) return ok({ tipo: 'dizimo', pct: +m[1] });
+  if (/^(dizimo|(qual|quanto) (e |de |falta |da )?(o |do )?(nosso |meu )?dizimo.*)$/.test(so)) return ok({ tipo: 'dizimo' });
+  if ((m = t.match(new RegExp(`^(?:limite|teto)(?: da| de| desta| por| para a)? semana(?: e| de| :)?\\s*(${NUM})?`)))) return ok({ tipo: 'limite_semana', valor: m[1] ? lerNumero(m[1].replace(/r\$|us\$|\$/g, ''), moeda) : null });
+  if ((m = t.match(/^(?:o )?(?:projeto|sonho|foco)(?: da| de| desta) semana(?: e| sera| vai ser| :)? ?:?\s*(.+)$/))) return ok({ tipo: 'projeto_semana', nome: m[1] });
+  if (/^(limite semanal|(quanto|ainda) .*(gastar|gastamos|sobra).* semana)\??$/.test(so) && !/\d/.test(so) && !/ganstamos com|gastamos com/.test(so)) return ok({ tipo: 'limite_semana', valor: null });
+  { const s = !/\d/.test(t) && (PERIGO.test(t) ? { perigo: true } : SITUACOES.find((x) => x.re.test(t)) || (BRIGA.test(t) ? { geral: true } : null)); if (s) return { acoes: [{ tipo: 'situacao', chave: s.chave || null, perigo: !!s.perigo }], certeza: s.perigo ? 'alta' : 'baixa', aproveitavel: true }; }
   if (/^(combinamos|combinado|nosso combinado|ficou combinado|fica combinado)( que|:)?\s+.{4,}/.test(t)) return ok({ tipo: 'combinado', texto: capital(original.replace(/^.*?(combinamos|combinado)\s*(que|:)?\s*:?\s*/i, '')) });
 
   // lembrete

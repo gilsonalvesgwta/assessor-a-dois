@@ -65,7 +65,33 @@ CREATE TABLE registros (id INTEGER PRIMARY KEY, nivel TEXT NOT NULL, onde TEXT N
     `CREATE TRIGGER v_${t}_i AFTER INSERT ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
 CREATE TRIGGER v_${t}_u AFTER UPDATE${col} ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
 CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`).join('\n')
-  + `CREATE TRIGGER v_casais AFTER UPDATE OF divisao, guardar, moeda, fuso, avisos, status, acesso_ate ON casais BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.id; END;`];
+  + `CREATE TRIGGER v_casais AFTER UPDATE OF divisao, guardar, moeda, fuso, avisos, status, acesso_ate ON casais BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.id; END;`,
+/* 3: método Riqueza a Dois */
+`ALTER TABLE casais ADD COLUMN dizimo INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE casais ADD COLUMN fe INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE casais ADD COLUMN reuniao_dia INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE casais ADD COLUMN reuniao_hora INTEGER NOT NULL DEFAULT 18;
+ALTER TABLE casais ADD COLUMN formas TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE casais ADD COLUMN acordos TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE casais ADD COLUMN jornada_inicio TEXT;
+ALTER TABLE categorias ADD COLUMN variavel INTEGER NOT NULL DEFAULT 1;
+UPDATE categorias SET variavel=0 WHERE chave IN ('moradia','contas_casa','educacao','assinaturas','doacoes','dividas','patrimonio') OR tipo='receita';
+UPDATE categorias SET nome='Dívidas e parcelas' WHERE chave='dividas' AND nome='Dívidas e juros' AND NOT EXISTS (SELECT 1 FROM categorias x WHERE x.casal_id=categorias.casal_id AND x.nome='Dívidas e parcelas');
+UPDATE categorias SET nome='Dízimo e ofertas' WHERE chave='doacoes' AND nome='Dízimo e doações' AND NOT EXISTS (SELECT 1 FROM categorias x WHERE x.casal_id=categorias.casal_id AND x.nome='Dízimo e ofertas');
+INSERT OR IGNORE INTO categorias(casal_id,chave,nome,icone,tipo,essencial,variavel) SELECT id,'presentes','Presentes','presente','despesa',0,1 FROM casais;
+ALTER TABLE metas ADD COLUMN realizada TEXT;
+CREATE TABLE fotos (meta_id INTEGER PRIMARY KEY REFERENCES metas(id) ON DELETE CASCADE, mime TEXT NOT NULL, dados BLOB NOT NULL, versao INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE semanas (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, semana TEXT NOT NULL, meta_id INTEGER REFERENCES metas(id) ON DELETE SET NULL, guardar INTEGER, limite INTEGER, deu_certo TEXT, escapou TEXT, feita TEXT, UNIQUE(casal_id, semana));
+CREATE TABLE paz (casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, semana TEXT NOT NULL, nota INTEGER NOT NULL, PRIMARY KEY(membro_id, semana));
+CREATE TABLE quadros (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, meta_id INTEGER NOT NULL REFERENCES metas(id) ON DELETE CASCADE, n INTEGER NOT NULL, valor INTEGER NOT NULL, aporte_id INTEGER REFERENCES aportes(id) ON DELETE SET NULL, UNIQUE(meta_id, n));
+CREATE INDEX i_quadros_aporte ON quadros(aporte_id);
+CREATE TABLE dividas (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, nome TEXT NOT NULL, saldo INTEGER NOT NULL, parcela INTEGER, juros REAL, quitada INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE jornada (casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, dia INTEGER NOT NULL, respostas TEXT NOT NULL DEFAULT '{}', feito INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(membro_id, dia));
+DROP TRIGGER v_casais;
+CREATE TRIGGER v_casais AFTER UPDATE OF divisao, guardar, moeda, fuso, avisos, status, acesso_ate, dizimo, fe, reuniao_dia, reuniao_hora, formas, acordos, jornada_inicio ON casais BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.id; END;
+` + ['semanas', 'paz', 'quadros', 'dividas', 'jornada'].map((t) => `CREATE TRIGGER v_${t}_i AFTER INSERT ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
+CREATE TRIGGER v_${t}_u AFTER UPDATE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
+CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`).join('\n')];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {
   db.exec('BEGIN'); try { db.exec(MIGRACOES[versao]); db.exec(`PRAGMA user_version=${versao + 1}`); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -88,7 +114,7 @@ const PADRAO = {
   produto_nome: 'Assessor a Dois', assistente_nome: 'Duda', link_venda: '', suporte: '', whatsapp_numero: '',
   canal: 'evolution', evolution_url: '', evolution_instancia: 'assessor-a-dois', meta_phone_id: '', meta_versao: 'v24.0', meta_modelo: 'aviso_assessor', meta_idioma: 'pt_BR',
   ia_url: 'https://api.openai.com/v1', ia_modelo: 'gpt-5.6-luna', ia_audio: 'gpt-transcribe', ia_preco_entrada: '0.20', ia_preco_saida: '1.20', ia_preco_minuto: '0.0045', ia_limite_dia: '80',
-  greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
+  link_consultoria: '', link_aula: '', link_principios: '', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
   smtp_servidor: 'smtp.hostinger.com', smtp_porta: '465', smtp_usuario: '', smtp_remetente: '',
 };
 function cfg(chave) {

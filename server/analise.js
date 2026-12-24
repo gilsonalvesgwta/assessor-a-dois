@@ -4,7 +4,7 @@ const { fmt } = require('./dinheiro');
 const D = require('./datas');
 const dom = require('./dominio');
 
-const lancs = (casalId, de, ate) => todos('SELECT l.*, c.nome categoria, c.icone, c.chave, c.essencial, m.nome membro, m.lugar FROM lancamentos l LEFT JOIN categorias c ON c.id=l.categoria_id LEFT JOIN membros m ON m.id=l.membro_id WHERE l.casal_id=? AND l.data BETWEEN ? AND ? ORDER BY l.data DESC, l.id DESC', casalId, de, ate);
+const lancs = (casalId, de, ate) => todos('SELECT l.*, c.nome categoria, c.icone, c.chave, c.essencial, c.variavel, m.nome membro, m.lugar FROM lancamentos l LEFT JOIN categorias c ON c.id=l.categoria_id LEFT JOIN membros m ON m.id=l.membro_id WHERE l.casal_id=? AND l.data BETWEEN ? AND ? ORDER BY l.data DESC, l.id DESC', casalId, de, ate);
 const maius = (s) => s[0].toUpperCase() + s.slice(1);
 const soma = (xs, f = (x) => x.valor) => xs.reduce((a, x) => a + f(x), 0);
 
@@ -31,7 +31,9 @@ function mes(casalId, competencia = null) {
   const gasto = soma(desp.filter((l) => l.data <= hoje)); const programado = soma(desp.filter((l) => l.data > hoje));
   const guardado = um('SELECT COALESCE(SUM(valor),0) t FROM aportes WHERE casal_id=? AND data BETWEEN ? AND ?', casalId, de, ate).t;
   const reservar = Math.max(0, c.guardar - guardado); const entradas = recebido + a_receber;
-  const livre = entradas - gasto - programado - a_pagar - guardado - reservar;
+  // dízimo é a primeira linha: o que ainda falta entregar não conta como dinheiro livre
+  const doar = new Set(dom.categorias(casalId).filter((k) => k.chave === 'doacoes').map((k) => k.id)); const doado = soma(desp.filter((l) => doar.has(l.categoria_id) && !/ofert|prim[ií]ci|doa[cç]/i.test(l.descricao))); const dizimo = c.dizimo ? { pct: c.dizimo, total: Math.round((entradas * c.dizimo) / 100), doado, falta: Math.max(0, Math.round((entradas * c.dizimo) / 100) - doado - soma(pendentes.filter((o) => doar.has(o.categoria_id)))) } : null;
+  const livre = entradas - (dizimo ? dizimo.falta : 0) - gasto - programado - a_pagar - guardado - reservar;
   const dias = atual ? D.diferenca(hoje, ate) + 1 : 0;
   const ms = dom.membros(casalId);
   const pessoas = ms.map((p) => {
@@ -40,7 +42,7 @@ function mes(casalId, competencia = null) {
   });
   const cats = porCategoria(desp.filter((l) => l.data <= hoje));
   const limites = dom.categorias(casalId).filter((k) => k.limite).map((k) => { const g = desp.filter((l) => l.categoria_id === k.id && !l.particular); const t = soma(g); return { id: k.id, nome: k.nome, icone: k.icone, limite: k.limite, gasto: t, pct: Math.round((t / k.limite) * 100) }; }).sort((a, b) => b.pct - a.pct);
-  return { mes: m, nome: D.nomeMes(m), hoje, atual, tem_renda: entradas > 0, recebido, a_receber, entradas, gasto, programado, a_pagar, pendentes, guardado, reservar, livre, dias, por_dia: dias && livre > 0 ? Math.floor(livre / dias) : 0, pessoas, categorias: cats, limites, acerto: acerto(c, pessoas), total_lancamentos: xs.length };
+  return { dizimo, mes: m, nome: D.nomeMes(m), hoje, atual, tem_renda: entradas > 0, recebido, a_receber, entradas, gasto, programado, a_pagar, pendentes, guardado, reservar, livre, dias, por_dia: dias && livre > 0 ? Math.floor(livre / dias) : 0, pessoas, categorias: cats, limites, acerto: acerto(c, pessoas), total_lancamentos: xs.length };
 }
 
 /* Quanto um deve ao outro nos gastos do casal, pela regra que eles escolheram */
@@ -96,6 +98,8 @@ function dicas(casalId) {
   if (miudos.length >= 8) add('miudos', 45, 'Os pequenos gastos somaram', `Foram ${miudos.length} compras de até ${f(3000)} neste mês, no total de ${f(soma(miudos))}.`, 'moedas');
   const ass = todos("SELECT k.* FROM contas k JOIN categorias c ON c.id=k.categoria_id WHERE k.casal_id=? AND k.ativa=1 AND c.chave='assinaturas' AND k.frequencia='mensal'", casalId);
   if (ass.length >= 2) add('assinaturas', 40, `${ass.length} assinaturas ativas`, `${ass.map((a) => a.nome).slice(0, 4).join(', ')}: ${f(soma(ass))} por mês, ${f(soma(ass) * 12)} por ano. Vocês usam todas?`, 'assinatura');
+  const fontes = um("SELECT COUNT(*) n FROM contas WHERE casal_id=? AND ativa=1 AND tipo='receita' AND frequencia<>'unica'", casalId).n;
+  if (m.tem_renda && fontes === 1 && (m.livre < 0 || m.livre < m.entradas * 0.05) && !um("SELECT 1 FROM lancamentos l JOIN categorias k ON k.id=l.categoria_id WHERE l.casal_id=? AND k.chave='extra' AND l.data>=? LIMIT 1", casalId, D.somarDias(hoje, -60))) add('gerar', 55, 'Gerir tem limite, gerar não tem', 'Vocês têm uma fonte de entrada e várias de saída. Uma renda extra, mesmo pequena, uma vez por semana, já muda o mês. O que cada um sabe fazer que alguém pagaria?', 'extra');
   const h = historico(casalId, 5).slice(0, 4).filter((x) => x.n >= 5 && x.entradas > 0);
   if (h.length >= 3 && h.some((x) => x.saldo > 0) && h.some((x) => x.saldo < 0)) {
     const ent = h.map((x) => x.entradas); const varia = Math.max(...ent) > Math.min(...ent) * 1.15; const ruins = h.filter((x) => x.saldo < 0);

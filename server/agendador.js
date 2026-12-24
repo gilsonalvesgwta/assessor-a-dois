@@ -25,8 +25,9 @@ function doCasal(id) {
     }
   }
   const temUso = () => um('SELECT 1 FROM lancamentos WHERE casal_id=? AND data>=? LIMIT 1', id, D.somarDias(hoje, -7));
-  if (a.semanal && D.diaSemana(hoje) === 0 && p.h >= 18 && p.h < 22 && temUso() && umaVez(`semana:${id}:${hoje}`)) ms.forEach((m) => avisar(m, as.semanalTexto(m), 'A semana de vocês'));
+  if (a.semanal && D.diaSemana(hoje) === c.reuniao_dia && p.h >= c.reuniao_hora && p.h < c.reuniao_hora + 3 && temUso() && umaVez(`semana:${id}:${hoje}`)) ms.forEach((m) => avisar(m, as.semanalTexto(m), 'A semana de vocês'));
   if (a.mensal && +hoje.slice(8) === 1 && p.h >= 9 && p.h < 21) { const mes = D.somarMeses(hoje.slice(0, 7), -1); if (um('SELECT 1 FROM lancamentos WHERE casal_id=? AND data LIKE ? LIMIT 1', id, mes + '%') && umaVez(`mes:${id}:${mes}`)) ms.forEach((m) => avisar(m, as.mensalTexto(m, mes), `O fechamento de ${D.nomeMes(mes)}`)); }
+  if (c.fe && c.jornada_inicio && p.h >= 7 && p.h < 11) { const n = D.diferenca(c.jornada_inicio, hoje) + 1; if (n >= 2 && n <= 7) ms.forEach((m) => { if (umaVez(`jornada:${m.id}:${n}`)) avisar(m, as.textoDia(m, n)); }); }
   if (a.incentivo && p.h === 19) { const u = um('SELECT MAX(criado) c FROM lancamentos WHERE casal_id=?', id).c; if (u && u < agoraSql(-3 * 86400) && u > agoraSql(-10 * 86400) && umaVez(`incentivo:${id}:${u.slice(0, 10)}`)) ms.slice(0, 1).forEach((m) => avisar(m, `Oi, ${m.nome}! Faz alguns dias que vocês não anotam nada. Me conte de uma vez só, num áudio: o que lembrar já ajuda.`)); }
   if (c.acesso_ate && c.origem === 'teste' && D.diferenca(hoje, c.acesso_ate) === 1 && p.h >= 10 && cfg('link_venda') && umaVez(`fimteste:${id}`)) ms.forEach((m) => avisar(m, `${m.nome}, o teste de vocês termina amanhã. Para continuar de onde pararam: ${cfg('link_venda')}`));
 }
