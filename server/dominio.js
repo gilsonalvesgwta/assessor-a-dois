@@ -22,7 +22,7 @@ function criarCasal({ nome, telefone, email, moeda = 'BRL', fuso = 'America/Sao_
     return casal(id);
   });
 }
-const casal = (id) => { const c = um('SELECT * FROM casais WHERE id=?', id); if (c) { c.avisos = { diario: true, hora_diario: 19, manha: false, ...JSON.parse(c.avisos) }; c.formas = JSON.parse(c.formas); c.acordos = JSON.parse(c.acordos); } return c; };
+const casal = (id) => { const c = um('SELECT * FROM casais WHERE id=?', id); if (c) { c.avisos = { diario: true, hora_diario: 19, manha: true, ...JSON.parse(c.avisos) }; c.formas = JSON.parse(c.formas); c.acordos = JSON.parse(c.acordos); } return c; };
 const membros = (casalId) => todos('SELECT * FROM membros WHERE casal_id=? ORDER BY lugar', casalId);
 const membro = (id) => um('SELECT * FROM membros WHERE id=?', id);
 const parceiro = (m) => um('SELECT * FROM membros WHERE casal_id=? AND id<>?', m.casal_id, m.id);
@@ -142,7 +142,7 @@ function ocorrencias(casalId, de, ate, tipo = null) {
   return r.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.nome.localeCompare(b.nome)));
 }
 const contaPaga = (id) => !!um('SELECT 1 FROM lancamentos WHERE conta_id=? LIMIT 1', id);
-function nomeLivre(casalId, tipo, nome) { const usados = new Set(todos("SELECT nome FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia<>'unica'", casalId, tipo).map((k) => semAcento(k.nome))); let n = nome; for (let i = 2; usados.has(semAcento(n)); i++) n = `${nome} ${i}`; return n; }
+function nomeLivre(casalId, tipo, nome, dono) { const usados = new Set(todos("SELECT nome, membro_id FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia<>'unica'", casalId, tipo).filter((k) => tipo === 'despesa' || k.membro_id === dono).map((k) => semAcento(k.nome))); let n = nome; for (let i = 2; usados.has(semAcento(n)); i++) n = `${nome} ${i}`; return n; }
 function criarConta(m, i) {
   const c = casal(m.casal_id); const f = ['mensal', 'semanal', 'anual', 'unica'].includes(i.frequencia) ? i.frequencia : 'mensal';
   const nome = String(i.nome || '').trim().slice(0, 60); const vence = f === 'unica' ? (D.valida(i.data) ? i.data : D.diaDoMes(D.hoje(c.fuso).slice(0, 7), 31)) : null; const dia = vence ? +vence.slice(8) : Number(i.dia);
@@ -155,13 +155,13 @@ function criarConta(m, i) {
   // repetida igualzinha: não duplica. Valor ou dia diferente é OUTRA conta ou renda, e soma
   const igual = todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia=?', c.id, tipo, f).filter((k) => f !== 'unica' || !contaPaga(k.id)).find((k) => semAcento(k.nome) === semAcento(nome) && k.valor === i.valor && (f === 'unica' ? !i.data || !k.inicio || k.inicio === vence || i.completa : k.dia === dia) && (tipo === 'despesa' || k.membro_id === (i.membro_id || m.id)));
   if (igual) { rodar("UPDATE contas SET valor=?, dia=?, mes=?, criado=datetime('now') WHERE id=?", i.valor, dia, i.mes || null, igual.id); if (vence && i.data) rodar('UPDATE contas SET inicio=? WHERE id=?', vence, igual.id); return { ...igual, valor: i.valor, dia, inicio: vence && i.data ? vence : igual.inicio, atualizada: true }; }
-  const nomeFinal = f === 'unica' ? nome : nomeLivre(c.id, tipo, nome);
+  const nomeFinal = f === 'unica' ? nome : nomeLivre(c.id, tipo, nome, i.membro_id === null ? null : i.membro_id || m.id);
   const inicio = vence || (f === 'mensal' ? hoje.slice(0, 7) + '-01' : hoje);
   const dono = i.membro_id === null ? null : (i.membro_id || (tipo === 'receita' ? m.id : null));
   const id = Number(rodar("INSERT INTO contas(casal_id,tipo,nome,valor,frequencia,dia,mes,categoria_id,membro_id,avisar,inicio,criado) VALUES(?,?,?,?,?,?,?,?,?,?,?,datetime('now'))", c.id, tipo, nomeFinal, i.valor, f, dia, f === 'anual' ? i.mes : null, cat.id, dono, Number.isInteger(i.avisar) ? i.avisar : 3, (f !== 'unica' && i.inicio) || inicio).lastInsertRowid);
   return um('SELECT * FROM contas WHERE id=?', id);
 }
-function pagarConta(m, contaId, { valor, competencia, origem = 'texto' } = {}) {
+function pagarConta(m, contaId, { valor, competencia, origem = 'texto', data = null } = {}) {
   const k = um('SELECT * FROM contas WHERE id=? AND casal_id=?', contaId, m.casal_id); if (!k) throw new Erro('Conta não encontrada.', 404);
   const c = casal(m.casal_id); const hoje = D.hoje(c.fuso);
   const abertas = ocorrencias(c.id, k.frequencia === 'unica' && k.inicio < D.somarDias(hoje, -45) ? k.inicio : D.somarDias(hoje, -45), D.somarDias(hoje, k.frequencia === 'unica' ? 400 : 40)).filter((o) => o.conta_id === k.id);
@@ -171,7 +171,7 @@ function pagarConta(m, contaId, { valor, competencia, origem = 'texto' } = {}) {
   if (!alvo) throw new Erro(`${k.nome} já está em dia.`);
   if (alvo.paga) throw new Erro(`${k.nome} de ${D.curta(alvo.data)} já estava marcada.`);
   const lote = novoLote(); const v = valor || k.valor;
-  rodar('INSERT INTO lancamentos(casal_id,membro_id,tipo,valor,descricao,categoria_id,data,conta_id,competencia,origem,lote) VALUES(?,?,?,?,?,?,?,?,?,?,?)', c.id, k.tipo === 'receita' && k.membro_id ? k.membro_id : m.id, k.tipo, v, k.nome, k.categoria_id, hoje, k.id, alvo.data, origem, lote);
+  rodar('INSERT INTO lancamentos(casal_id,membro_id,tipo,valor,descricao,categoria_id,data,conta_id,competencia,origem,lote) VALUES(?,?,?,?,?,?,?,?,?,?,?)', c.id, k.tipo === 'receita' && k.membro_id ? k.membro_id : m.id, k.tipo, v, k.nome, k.categoria_id, data || hoje, k.id, alvo.data, origem, lote);
   return { conta: k, competencia: alvo.data, valor: v, lote };
 }
 

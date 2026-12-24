@@ -41,8 +41,8 @@ test('editar pelo WhatsApp', async () => {
 });
 test('lembrete de todo dia: hora, uma vez, só quem usa, e "nada hoje"', async () => {
   const m = novo(); const fila = () => todos('SELECT texto FROM fila WHERE membro_id=?', m.id).map((x) => x.texto); agora = '2027-01-14T21:00:00Z'; ag.doCasal(m.casal_id); a.equal(fila().length, 0); agora = '2027-01-14T22:05:00Z'; ag.doCasal(m.casal_id); ag.doCasal(m.casal_id); a.equal(fila().length, 1); a.match(fila()[0], /ainda não tem nada anotado[\s\S]*nada hoje/);
-  a.match(await diz(m, 'nada hoje'), /Dia sem gastos/); a.equal(hb.sequencia(m.casal_id), 1); a.match(await diz(m, 'me lembra todo dia às 21h de anotar os gastos'), /às 21h/); a.equal(dom.casal(m.casal_id).avisos.hora_diario, 21); a.match(await diz(m, 'parar lembretes'), /parei/); a.equal(dom.casal(m.casal_id).avisos.diario, false);
-  agora = '2027-01-16T00:05:00Z'; ag.doCasal(m.casal_id); a.equal(fila().length, 1); await diz(m, 'lembrete diário às 21h'); rodar("UPDATE membros SET ultima_entrada=datetime('now','-5 days') WHERE id=?", m.id); ag.doCasal(m.casal_id); a.equal(fila().length, 1); agora = '2027-01-14T15:00:00Z';
+  a.match(await diz(m, 'nada hoje'), /Dia sem gastos/); a.equal(hb.sequencia(m.casal_id), 1); a.match(await diz(m, 'me lembra todo dia às 21h de anotar os gastos'), /às 21h/); a.equal(dom.casal(m.casal_id).avisos.hora_diario, 21); a.match(await diz(m, 'parar lembretes'), /parei/); a.equal(dom.membro(m.id).lembretes, 0);
+  agora = '2027-01-16T00:05:00Z'; ag.doCasal(m.casal_id); a.equal(fila().length, 1); await diz(m, 'lembrete diário às 21h'); rodar("UPDATE membros SET ultima_entrada=datetime('now','-5 days') WHERE id=?", m.id); rodar("UPDATE mensagens SET criado=datetime('now','-5 days') WHERE membro_id=?", m.id); ag.doCasal(m.casal_id); a.equal(fila().length, 2); agora = '2027-01-14T15:00:00Z'; /* quem sumiu também recebe */
   const x = novo(); for (const d of ['12', '13']) rodar('INSERT INTO avisos_enviados(chave) VALUES(?)', `semgasto:${x.casal_id}:2027-01-${d}`); a.match(await diz(x, 'só isso'), /3 dias seguidos/); a.match(hb.manha(x), /Bom dia/);
 });
 test('várias rendas numa frase: nenhuma some', async () => {

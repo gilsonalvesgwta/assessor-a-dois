@@ -105,6 +105,12 @@ ALTER TABLE contas ADD COLUMN moeda_orig TEXT;
 ALTER TABLE contas ADD COLUMN valor_orig INTEGER;
 ALTER TABLE contas ADD COLUMN cambio_em TEXT;
 CREATE TRIGGER contas_valor_manual AFTER UPDATE OF valor ON contas WHEN NEW.valor<>OLD.valor AND NEW.moeda_orig IS NOT NULL AND NEW.cambio_em IS OLD.cambio_em BEGIN UPDATE contas SET moeda_orig=NULL, valor_orig=NULL WHERE id=NEW.id; END;`,
+/* 7: quem ainda não é cliente, convite pelo número, lembretes por pessoa. O "bom dia" com a dica passa a valer para todos */
+`CREATE TABLE leads (telefone TEXT PRIMARY KEY, nome TEXT, canal TEXT, situacao TEXT NOT NULL DEFAULT 'novo', historico TEXT NOT NULL DEFAULT '[]', externo TEXT, dia TEXT, hoje INTEGER NOT NULL DEFAULT 0, ia INTEGER NOT NULL DEFAULT 0, criado TEXT NOT NULL DEFAULT (datetime('now')), ultima TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE chamados (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, telefone TEXT NOT NULL, relacao TEXT, situacao TEXT NOT NULL DEFAULT 'enviado', respostas INTEGER NOT NULL DEFAULT 0, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX i_chamados ON chamados(telefone, situacao);
+ALTER TABLE membros ADD COLUMN lembretes INTEGER NOT NULL DEFAULT 1;
+UPDATE casais SET avisos=json_remove(avisos,'$.manha');`,
 ];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {
@@ -128,7 +134,7 @@ const PADRAO = {
   produto_nome: 'Assessor a Dois', assistente_nome: 'Duda', link_venda: '', suporte: '', whatsapp_numero: '',
   canal: 'evolution', evolution_url: '', evolution_instancia: 'assessor-a-dois', meta_phone_id: '', meta_versao: 'v24.0', meta_modelo: 'aviso_assessor', meta_idioma: 'pt_BR',
   ia_url: 'https://api.openai.com/v1', ia_modelo: 'gpt-5.6-luna', ia_audio: 'gpt-transcribe', ia_preco_entrada: '0.20', ia_preco_saida: '1.20', ia_preco_minuto: '0.0045', ia_limite_dia: '80',
-  link_consultoria: '', link_aula: '', link_principios: '', oferta_ligada: '1', oferta_whatsapp: '', oferta_nome: 'Rhus Moreira', oferta_descricao: 'especialista em construir patrimônio com consórcio', oferta_minimo: '200', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
+  link_consultoria: '', link_aula: '', link_principios: '', oferta_ligada: '1', oferta_whatsapp: '', oferta_nome: 'Rhus Moreira', oferta_descricao: 'especialista em construir patrimônio com consórcio', oferta_minimo: '200', venda_preco: '', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
   smtp_servidor: 'smtp.hostinger.com', smtp_porta: '465', smtp_usuario: '', smtp_remetente: '',
 };
 function cfg(chave) {

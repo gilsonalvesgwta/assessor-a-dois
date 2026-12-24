@@ -26,8 +26,14 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 
 - **Várias rendas:** cada fonte é uma renda separada e elas somam. Mesmo nome com outro valor nunca substitui sozinho: o assessor pergunta se é outra renda ou o novo valor.
 - **Dólar e euro:** viram reais pela cotação do Banco Central (`olinda.bcb.gov.br`), atualizada sozinha. Sem cotação, o assessor pergunta quanto dá em reais.
-- **Lembrete de todo dia:** 19h por padrão, um por pessoa. Horário e "Bom dia" em **Ajustes**. Quem não conversa há 3 dias não recebe.
+- **Lembrete de todo dia:** 19h por padrão, para toda pessoa com acesso ativo. De manhã, às 8h, uma mensagem com as contas, quanto dá para gastar e uma dica. `parar lembretes` vale só para quem pediu. Em **/admin → Casais** há o horário do último aviso e o botão **Mandar lembrete agora**.
 - **Editar:** `era 115`, `soma 15 no mercado`, `editar` no WhatsApp, ou o lápis no painel.
+
+## Contatos, convite e entradas repetidas
+
+- **Quem chama sem cadastro** recebe a apresentação, tira dúvidas (regras primeiro, IA depois) e é convidado a começar. Teste grátis, página de venda e resposta de preço em **/admin → Contatos**. No máximo 12 respostas por dia por número.
+- **Novo usuário:** a primeira pergunta é com quem divide as contas. O número é conferido na Evolution (`/chat/whatsappNumbers`) e a pessoa recebe a explicação. Ela só entra na conta depois de responder sim. São até duas pessoas por conta.
+- **Entradas:** "Ver de onde vem" no painel ou `entradas` no WhatsApp. O extrato liga a renda prevista e deixa de fora transferências entre os dois. O que parece repetido é perguntado, nunca apagado sozinho.
 
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.

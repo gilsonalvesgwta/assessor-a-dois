@@ -33,7 +33,7 @@ function tratar(b) {
     }
     rodar('INSERT INTO vendas(chave,tipo,status,email,telefone,resultado,corpo) VALUES(?,?,?,?,?,?,?)', chave, tipo, st, mail, tel, resultado, JSON.stringify({ produto: pid, venda: venda.id, contrato: contrato.id, fim }));
   });
-  if (novo) { const t = as.boasVindas(novo); rodar("UPDATE membros SET etapa='renda' WHERE id=?", novo.id); canais.enfileirar(novo, t); if (novo.email && email.pronto()) { const n = canonico(cfg('whatsapp_numero')); email.enviar(novo.email, `Seu acesso ao ${cfg('produto_nome')}`, `Oi, ${novo.nome}!\n\nSeu acesso está liberado. ${n ? `Para começar, abra a conversa e diga oi:\nhttps://wa.me/${n}?text=Oi` : 'A primeira mensagem chega no seu WhatsApp.'}`).catch((e) => registrar('erro', 'e-mail', e.message)); } }
+  if (novo) { const t = as.comecar(novo); rodar("UPDATE leads SET situacao='cliente' WHERE telefone=?", novo.telefone); canais.enfileirar(novo, t); if (novo.email && email.pronto()) { const n = canonico(cfg('whatsapp_numero')); email.enviar(novo.email, `Seu acesso ao ${cfg('produto_nome')}`, `Oi, ${novo.nome}!\n\nSeu acesso está liberado. ${n ? `Para começar, abra a conversa e diga oi:\nhttps://wa.me/${n}?text=Oi` : 'A primeira mensagem chega no seu WhatsApp.'}`).catch((e) => registrar('erro', 'e-mail', e.message)); } }
   return { resultado };
 }
 module.exports = { tratar };

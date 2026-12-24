@@ -39,6 +39,7 @@ function lerEvolution(corpo) {
       if (+(x.fileLength?.low ?? x.fileLength ?? 0) > MAX) return { ...base, tipo: 'texto', texto: '[arquivo grande demais]' };
       return { ...base, tipo, texto: x.caption || '', baixar: async () => { let b64 = msg.base64 || d.base64; let mime = x.mimetype; if (!b64) { const j = await evo(`/chat/getBase64FromMediaMessage/${inst()}`, { message: { key: { id: k.id } }, convertToMp4: false }); b64 = j.base64; mime = j.mimetype || mime; } return { buffer: Buffer.from(b64, 'base64'), mime: mime || '', nome: x.fileName, segundos: x.seconds }; } };
     }
+    const ct = msg.contactMessage || (msg.contactsArrayMessage && (msg.contactsArrayMessage.contacts || [])[0]); if (ct) { const v = String(ct.vcard || ''); const n = (v.match(/waid=(\d+)/) || [])[1] || (v.match(/TEL[^:]*:([+\d\s().-]+)/) || [])[1]; return n ? { ...base, tipo: 'texto', texto: `+${n.replace(/\D/g, '')}` } : null; }
     const texto = msg.conversation || msg.extendedTextMessage?.text || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title; return texto ? { ...base, tipo: 'texto', texto } : null;
   }).filter(Boolean);
 }
@@ -53,7 +54,7 @@ function lerMeta(corpo) {
     for (const m of v.messages || []) {
       const base = { canal: 'meta', telefone: m.from, destino: m.from, nome: v.contacts?.[0]?.profile?.name, externo: `meta:${m.id}` }; if (m.context?.id) base.citada = (um('SELECT texto FROM mensagens WHERE externo=?', `meta:${m.context.id}`) || {}).texto || ''; const x = m.audio || m.image || m.document;
       if (x) r.push({ ...base, tipo: m.audio ? 'audio' : m.image ? 'imagem' : 'documento', texto: x.caption || '', baixar: async () => { const h = { Authorization: `Bearer ${cfg('meta_token')}` }; const i = await chamar(`https://graph.facebook.com/${cfg('meta_versao')}/${x.id}`, { headers: h }); if (i.file_size > MAX) throw new Error('arquivo grande demais'); const a = await rede.fetch(i.url, { headers: h, signal: AbortSignal.timeout(30000) }); if (!a.ok) throw new Error(`mídia ${a.status}`); return { buffer: Buffer.from(await a.arrayBuffer()), mime: i.mime_type || x.mime_type, nome: x.filename }; } });
-      else { const texto = m.text?.body || m.button?.text || m.interactive?.button_reply?.title; if (texto) r.push({ ...base, tipo: 'texto', texto }); }
+      else { const cn = m.contacts?.[0]?.phones?.[0]; const texto = (cn && `+${String(cn.wa_id || cn.phone).replace(/\D/g, '')}`) || m.text?.body || m.button?.text || m.interactive?.button_reply?.title; if (texto) r.push({ ...base, tipo: 'texto', texto }); }
     }
   }
   return r;
@@ -69,6 +70,11 @@ async function enviarAgora(telefone, texto, membro) {
     return chamar(`https://graph.facebook.com/${cfg('meta_versao')}/${cfg('meta_phone_id')}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${cfg('meta_token')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messaging_product: 'whatsapp', to: destino, ...corpo }) });
   }
   return evo(`/message/sendText/${inst()}`, { number: destino, text: texto, linkPreview: false });
+}
+/* true, false ou null quando não dá para saber (API oficial ou Evolution fora do ar) */
+async function temWhatsapp(tel) {
+  if (cfg('canal') !== 'evolution') return null;
+  try { const r = await evo(`/chat/whatsappNumbers/${inst()}`, { numbers: [tel] }); const x = Array.isArray(r) ? r[0] : null; return x && typeof x.exists === 'boolean' ? x.exists : null; } catch (e) { registrar('erro', 'WhatsApp', `Não conferiu o número: ${e.message}`); return null; }
 }
 function enfileirar(membro, texto, telefone) {
   const tel = telefone || (membro && membro.telefone); if (!tel || !texto) return;
@@ -91,4 +97,4 @@ async function tratar(mensagens) {
   const { receber } = require('./assessor');
   for (const msg of mensagens) receber(msg).then((r) => { if (r && r.texto) enfileirar(r.membro || null, r.texto, r.telefone); }).catch((e) => registrar('erro', 'conversa', e.stack || e.message));
 }
-module.exports = { rede, conectarEvolution, situacao, lerEvolution, lerMeta, assinaturaMeta, tokenVerificacao, segredoEvolution, enviarAgora, enfileirar, processarFila, tratar };
+module.exports = { temWhatsapp, rede, conectarEvolution, situacao, lerEvolution, lerMeta, assinaturaMeta, tokenVerificacao, segredoEvolution, enviarAgora, enfileirar, processarFila, tratar };

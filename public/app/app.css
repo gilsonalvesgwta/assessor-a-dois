@@ -135,3 +135,7 @@ dialog{border:0;border-radius:28px;padding:26px 28px 28px;width:min(520px,calc(1
 @media print{.lateral,.barra,.topo .lado,#avisos,.nprint{display:none!important}.app{display:block}body,html{background:#fff}main{padding:0;max-width:none}.bloco,.kpis{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 
 .linhas .lapis{flex:none;display:grid;place-items:center;color:var(--texto2);opacity:.75}.linhas button.toda:hover .lapis{color:var(--azul);opacity:1}
+
+.conta .abrivel button{all:unset;cursor:pointer;display:block;font:inherit;color:inherit}.conta .abrivel small{display:block;font-size:13px;font-weight:500;color:#C6D0E3;text-decoration:underline;text-underline-offset:3px;margin-top:3px;letter-spacing:0}.conta .abrivel button:hover small{color:#fff}.conta .abrivel button:focus-visible{outline:2.5px solid #fff;outline-offset:5px;border-radius:8px}
+.confira{margin-bottom:20px}.repetida{border-top:1px solid var(--linha);padding:14px 0 4px;margin-top:14px}.repetida .acoes{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
+.soma{display:flex;justify-content:space-between;align-items:baseline;gap:14px}.soma strong{font-size:26px;letter-spacing:-.02em}.sub{font-size:15px;font-weight:600;color:var(--texto2);margin:8px 0 0}
