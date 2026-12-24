@@ -22,7 +22,7 @@ function criarCasal({ nome, telefone, email, moeda = 'BRL', fuso = 'America/Sao_
     return casal(id);
   });
 }
-const casal = (id) => { const c = um('SELECT * FROM casais WHERE id=?', id); if (c) { c.avisos = JSON.parse(c.avisos); c.formas = JSON.parse(c.formas); c.acordos = JSON.parse(c.acordos); } return c; };
+const casal = (id) => { const c = um('SELECT * FROM casais WHERE id=?', id); if (c) { c.avisos = { diario: true, hora_diario: 19, manha: false, ...JSON.parse(c.avisos) }; c.formas = JSON.parse(c.formas); c.acordos = JSON.parse(c.acordos); } return c; };
 const membros = (casalId) => todos('SELECT * FROM membros WHERE casal_id=? ORDER BY lugar', casalId);
 const membro = (id) => um('SELECT * FROM membros WHERE id=?', id);
 const parceiro = (m) => um('SELECT * FROM membros WHERE casal_id=? AND id<>?', m.casal_id, m.id);
@@ -90,6 +90,7 @@ function zerar(casalId, tudo) {
   transacao(() => {
     const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado']);
     rodar("UPDATE contas SET ativa=0 WHERE casal_id=? AND frequencia='unica'", casalId); rodar('DELETE FROM pendencias WHERE membro_id IN (SELECT id FROM membros WHERE casal_id=?)', casalId);
+    rodar("DELETE FROM avisos_enviados WHERE chave LIKE ?", `semgasto:${casalId}:%`);
     if (!tudo) return; some(['contas', 'metas', 'dividas', 'jornada', 'lembretes', 'mensagens']);
     rodar('UPDATE categorias SET limite=NULL WHERE casal_id=?', casalId); rodar('DELETE FROM categorias WHERE casal_id=? AND chave IS NULL', casalId); rodar("UPDATE casais SET formas='[]', reuniao_dia=0, reuniao_hora=18, guardar=0, dizimo=0, acordos='{}', jornada_inicio=NULL WHERE id=?", casalId); rodar("UPDATE membros SET etapa='renda' WHERE casal_id=?", casalId);
   });
@@ -141,6 +142,7 @@ function ocorrencias(casalId, de, ate, tipo = null) {
   return r.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.nome.localeCompare(b.nome)));
 }
 const contaPaga = (id) => !!um('SELECT 1 FROM lancamentos WHERE conta_id=? LIMIT 1', id);
+function nomeLivre(casalId, tipo, nome) { const usados = new Set(todos("SELECT nome FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia<>'unica'", casalId, tipo).map((k) => semAcento(k.nome))); let n = nome; for (let i = 2; usados.has(semAcento(n)); i++) n = `${nome} ${i}`; return n; }
 function criarConta(m, i) {
   const c = casal(m.casal_id); const f = ['mensal', 'semanal', 'anual', 'unica'].includes(i.frequencia) ? i.frequencia : 'mensal';
   const nome = String(i.nome || '').trim().slice(0, 60); const vence = f === 'unica' ? (D.valida(i.data) ? i.data : D.diaDoMes(D.hoje(c.fuso).slice(0, 7), 31)) : null; const dia = vence ? +vence.slice(8) : Number(i.dia);
@@ -150,12 +152,13 @@ function criarConta(m, i) {
   if (f === 'anual' && !(i.mes >= 1 && i.mes <= 12)) throw new Erro('Informe o mês da conta anual.');
   const tipo = i.tipo === 'receita' ? 'receita' : 'despesa'; const hoje = D.hoje(c.fuso);
   const cat = i.categoria_id ? resolverCategoria(c.id, { id: i.categoria_id }, tipo) : resolverCategoria(c.id, i.categoria || (tipo === 'receita' ? { chave: 'salario' } : null), tipo);
-  // mesma conta cadastrada de novo: atualiza em vez de duplicar
-  const igual = todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia=?', c.id, tipo, f).filter((k) => f !== 'unica' || !contaPaga(k.id)).find((k) => semAcento(k.nome) === semAcento(nome) && (tipo === 'despesa' || k.membro_id === m.id));
+  // repetida igualzinha: não duplica. Valor ou dia diferente é OUTRA conta ou renda, e soma
+  const igual = todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia=?', c.id, tipo, f).filter((k) => f !== 'unica' || !contaPaga(k.id)).find((k) => semAcento(k.nome) === semAcento(nome) && k.valor === i.valor && (f === 'unica' ? !i.data || !k.inicio || k.inicio === vence || i.completa : k.dia === dia) && (tipo === 'despesa' || k.membro_id === (i.membro_id || m.id)));
   if (igual) { rodar("UPDATE contas SET valor=?, dia=?, mes=?, criado=datetime('now') WHERE id=?", i.valor, dia, i.mes || null, igual.id); if (vence && i.data) rodar('UPDATE contas SET inicio=? WHERE id=?', vence, igual.id); return { ...igual, valor: i.valor, dia, inicio: vence && i.data ? vence : igual.inicio, atualizada: true }; }
+  const nomeFinal = f === 'unica' ? nome : nomeLivre(c.id, tipo, nome);
   const inicio = vence || (f === 'mensal' ? hoje.slice(0, 7) + '-01' : hoje);
   const dono = i.membro_id === null ? null : (i.membro_id || (tipo === 'receita' ? m.id : null));
-  const id = Number(rodar("INSERT INTO contas(casal_id,tipo,nome,valor,frequencia,dia,mes,categoria_id,membro_id,avisar,inicio,criado) VALUES(?,?,?,?,?,?,?,?,?,?,?,datetime('now'))", c.id, tipo, nome, i.valor, f, dia, f === 'anual' ? i.mes : null, cat.id, dono, Number.isInteger(i.avisar) ? i.avisar : 3, (f !== 'unica' && i.inicio) || inicio).lastInsertRowid);
+  const id = Number(rodar("INSERT INTO contas(casal_id,tipo,nome,valor,frequencia,dia,mes,categoria_id,membro_id,avisar,inicio,criado) VALUES(?,?,?,?,?,?,?,?,?,?,?,datetime('now'))", c.id, tipo, nomeFinal, i.valor, f, dia, f === 'anual' ? i.mes : null, cat.id, dono, Number.isInteger(i.avisar) ? i.avisar : 3, (f !== 'unica' && i.inicio) || inicio).lastInsertRowid);
   return um('SELECT * FROM contas WHERE id=?', id);
 }
 function pagarConta(m, contaId, { valor, competencia, origem = 'texto' } = {}) {

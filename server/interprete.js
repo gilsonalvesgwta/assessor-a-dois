@@ -55,10 +55,10 @@ function periodo(t, hoje) {
 
 const FORMAS = [['credito', /\b(no |pelo |com o |com |em )?(cartao de credito|credito|cartao)\b/], ['debito', /\b(no |com |em )?(cartao de )?debito\b/], ['pix', /\b(no |via |por |pelo |fiz um |fiz |de )?pix\b/], ['dinheiro', /\b(em |no )(dinheiro|especie|cash)\b/], ['boleto', /\b(no |por |via )boleto\b/]];
 const VERBOS_DESPESA = /\b(gastei|gastamos|gasto|gastos|paguei|pagamos|comprei|compramos|compra|abasteci|abastecemos|torrei|saiu|foram|deu|custou|coloquei)\b/;
-const VERBOS_RECEITA = /\b(recebi|recebo|recebemos todo|ganho|entra|recebemos|ganhei|ganhamos|entrou|entraram|caiu|caiu o|vendi|vendemos|salario|deposito de|me pagaram)\b/;
+const VERBOS_RECEITA = /\b(recebi|recebo|recebe|ganha|(?<!imposto de )(?<!imposto da )renda|recebemos todo|ganho|entra|recebemos|ganhei|ganhamos|entrou|entraram|caiu|caiu o|vendi|vendemos|salario|deposito de|me pagaram)\b/;
 const DERAM = /\b(maes?|pais?|sogr[ao]s?|irmao?s?|ti[ao]s?|avos?|vov?[oa]|amig[ao]s?|cunhad[ao]s?|chefe|patrao|madrinha|padrinho)\b.{0,20}\b(me|nos) (deu|deram|emprestou|emprestaram|mandou|mandaram|passou|passaram)\b/;
 const ENTROU = /\b(me|nos|pra mim|pra gente) (pagou|pagaram|fez um pix|fez pix|fizeram um pix|fez uma transferencia|transferiu|transferiram|devolveu|devolveram|reembolsou|reembolsaram|depositou|depositaram|estornou|estornaram)\b|\bdevolve(u|ram)\b|\bpix recebido\b|\b(reembolso|estorno|cashback|restituicao|recebi|recebemos)\b|\bcaiu\b.*\bna conta\b|\bentrou\b.*\bna conta\b|\bfoi estornad[oa]\b/;
-const RUIDO = /\b(me deve|me devem|esta me devendo|(to|tou|estou|estamos) devendo|depositei|transferi|recebid[oa]|enviad[oa]|me pagou|nos pagou|nos pagaram|(me |nos )?(fez|fizeram|faz) (um |uma )?(pix|transferencia)( de)?|fiz (um |uma )?(pix|transferencia)( de)?|recebi (um |uma )?(pix|transferencia)( de)?|me transferiu|me transferiram|(me |nos )?devolve(?:u|ram)|(me |nos )?reembols(?:ou|aram)|me depositou|depositaram|foi estornad[oa]|na minha conta|na conta|esqueci de anotar|(me |nos )?(fez|fizeram|fiz) (um|uma)\b|anota ai|anota|anotar|lanca ai|lanca|lancar|registra|registrar|tambem|uns|umas|me pagaram|me emprestou|me emprestaram|nos emprestou|me mandou|me mandaram|me|deram|gastei|gastamos|gasto|gastos|de gasto|paguei|pagamos|comprei|compramos|compra de|compra|abasteci|abastecemos|torrei|recebo|ganho|entra|recebi|recebemos|ganhei|ganhamos|entrou|entraram|caiu|vendi|vendemos|foram|foi|deu|custou|saiu|coloquei|me pagaram|reais|real|contos?|pilas?|dolares|dolar|eu|a gente|nos|acabei de|agora|assessor|meu|minha|hoje|mais|ai|la|aqui|por favor|pfv|um total de|total|valor)\b/g;
+const RUIDO = /\b(me deve|me devem|esta me devendo|(to|tou|estou|estamos) devendo|depositei|transferi|recebid[oa]|enviad[oa]|me pagou|nos pagou|nos pagaram|(me |nos )?(fez|fizeram|faz) (um |uma )?(pix|transferencia)( de)?|fiz (um |uma )?(pix|transferencia)( de)?|recebi (um |uma )?(pix|transferencia)( de)?|me transferiu|me transferiram|(me |nos )?devolve(?:u|ram)|(me |nos )?reembols(?:ou|aram)|me depositou|depositaram|foi estornad[oa]|na minha conta|na conta|esqueci de anotar|(me |nos )?(fez|fizeram|fiz) (um|uma)\b|anota ai|anota|anotar|lanca ai|lanca|lancar|registra|registrar|tambem|uns|umas|me pagaram|me emprestou|me emprestaram|nos emprestou|me mandou|me mandaram|me|deram|gastei|gastamos|gasto|gastos|de gasto|paguei|pagamos|comprei|compramos|compra de|compra|abasteci|abastecemos|torrei|recebo|recebe|ganha|ganho|entra|recebi|recebemos|ganhei|ganhamos|entrou|entraram|caiu|vendi|vendemos|foram|foi|deu|custou|saiu|coloquei|me pagaram|reais|real|contos?|pilas?|dolares|dolar|eu|a gente|nos|acabei de|agora|assessor|meu|minha|hoje|mais|ai|la|aqui|por favor|pfv|um total de|total|valor)\b/g;
 
 function capital(s) { return s === 'iFood' ? s : s ? s[0].toUpperCase() + s.slice(1) : s; }
 
@@ -123,7 +123,7 @@ function lerZerar(t) {
   if (lanc && !forte && !/\btudo\b.*\b(conta|dados)\b/.test(t)) return { tipo: 'zerar', tudo: false }; if (forte || tudo) return { tipo: 'zerar', tudo: true }; if (so) return { tipo: 'zerar' }; return null;
 }
 function interpretar(texto, ctx) {
-  const original = juntarLinhas(porExtenso(String(texto || ''))).replace(/[*_~]/g, '').replace(/\b(\d{1,3}) mil e (\d{1,3})\b/gi, (_, a, b) => String(+a * 1000 + (+b))).replace(/\s+/g, ' ').trim();
+  const original = juntarLinhas(porExtenso(String(texto || ''))).replace(/[*_~]/g, '').replace(/\b(\d{1,3}) mil e (\d{1,3})\b/gi, (_, a, b) => String(+a * 1000 + (+b))).replace(/\s+/g, ' ').trim().replace(/^(?:quero )?(?:edita|editar|edite)\s+(?=.*\d)/i, 'corrige ');
   const t = semAcento(original).replace(/^(oi|ola|bom dia|boa tarde|boa noite|opa|e ai|hey|ei|duda|assessor)[\s,!.]+(?=\S{3,})/, '').trim();
   const so = t.replace(/[^a-z0-9$/\s]/g, '').trim();
   const { hoje, moeda = 'BRL' } = ctx;
@@ -141,6 +141,12 @@ function interpretar(texto, ctx) {
     if (x && !/\d/.test(t)) { const nome = x[2].trim(); if (/^conta/.test(x[1])) { const k = acharNome(nome, ctx.contas || []); if (k) return ok({ tipo: 'encerrar_conta', conta_id: k.id }); } else if (/^limite/.test(x[1])) { const c = categoriaPorNome(nome, ctx); if (c) return ok({ tipo: 'tirar_limite', categoria: c }); } else if (/^(sonho|meta)/.test(x[1])) { const g = acharNome(nome, ctx.metas || []) || ((ctx.metas || []).length === 1 && !nome ? ctx.metas[0] : null); if (g) return ok({ tipo: 'apagar_sonho', meta_id: g.id }); } else return ok({ tipo: 'apagar_combinado' }); } }
   if (/^(apaga|apagar|apaga isso|apaga o ultimo|apagar o ultimo|exclui|excluir|remove|cancela o ultimo|apaga esse)$/.test(so) && (ctx.recentes || []).length) return ok({ tipo: 'ajustar', op: 'apagar' });
   if (/^(desfazer|desfaz|volta|voltar|volta atras|apaga|apagar|apaga isso|apaga o ultimo|apagar o ultimo|exclui|excluir|remove|cancela o ultimo|apaga esse)$/.test(so)) return ok({ tipo: 'desfazer' });
+  if (/^(editar|edita|edite|quero editar|como edito|editar (um |o |a )?(gasto|lancamento|conta|valor|anotacao|ultimo))$/.test(so)) return ok({ tipo: 'editar' });
+  if ((m = t.match(/^(?:quero )?(?:editar|edita|edite)\s+(?:o |a )?([^\d]+)$/))) return ok({ tipo: 'editar', nome: m[1].trim() });
+  if (/^(nada|nada hoje|hoje nada|hoje nao|nada mais|mais nada|so isso|so isso mesmo|e so isso|foi so isso|era so isso|(nao )?faltou nada|nao faltou( nenhum| nada)?|(hoje )?(eu )?nao (gastei|gastamos|teve|tive)( nada| gastos?| nenhum gasto)?( hoje)?|(hoje )?sem gastos?( hoje)?|dia sem gastos?)$/.test(so)) return ok({ tipo: 'dia_ok' });
+  if (/^(parar?|desliga|desligar|cancela|cancelar|sem|tira|tirar|nao quero( mais)?)( o| os| com os| com o)? lembretes?( diarios?| da noite| de todo dia)?$/.test(so)) return ok({ tipo: 'lembrete_diario', ligar: false });
+  if (/^(ligar?|liga|ativar?|quero|voltar?)( o| os| com os| com o)? lembretes?( diarios?| da noite| de todo dia)?$/.test(so)) return ok({ tipo: 'lembrete_diario', ligar: true });
+  if (/\b(lembr\w+|avis\w+|notifica\w*)\b/.test(t) && /\b(todo dia|todos os dias|diari\w+|toda noite)\b/.test(t)) { const hr = lerHora(t.replace(/\bdiario (?=\d)/, 'diario as ')); const resto = (hr ? t.replace(hr[1], ' ') : t).replace(/\b(lembr\w+|avis\w+|notifica\w*|todo dia|todos os dias|diari\w+|toda noite|me|mim|manda|quero|um|uma|o|a|de|da|do|que|pra|para|eu|as|os|muda|mudar|coloca|marca|noite|manha|tarde|gastos?|anot\w+|lanc\w+|registr\w+|no|na|em|e|meus|minhas|despesas|contas)\b/g, ' ').replace(/[^a-z]/g, ''); if (!resto) return ok({ tipo: 'lembrete_diario', ligar: true, hora: hr ? +hr[0].slice(0, 2) : null }); if (/^(me )?(lembr|avis)/.test(t)) return ok({ tipo: 'conversar', resposta: 'Todo dia, eu só lembro de anotar os gastos. Para outra coisa, me diga uma data: _me lembra de pagar o IPTU dia 20 às 9h_.' }); }
   if (/^(painel|link|link do painel|abrir painel|acessar|acesso|entrar|site|meu painel|manda o link|dashboard)$/.test(so)) return ok({ tipo: 'painel' });
   if (/^(planilha|minha planilha|nossa planilha|a planilha|excel|(me )?(manda|envia|quero|baixar|gerar|ver) (a |minha |nossa |o )?(planilha|excel)( atualizada)?|planilha atualizada|exportar)$/.test(so)) return ok({ tipo: 'planilha' });
   if (/^((me )?(da|de|quero|preciso de) (um |uns )?(conselhos?|feedback)|conselhos?|conselho da semana|feedback|feedback da semana|como (fomos|foi|estamos indo)( n?a?esta| na| a)? semana|como foi (a |nossa |a nossa )?semana|relatorio da semana)$/.test(so)) return ok({ tipo: 'conselho' });
@@ -178,6 +184,8 @@ function interpretar(texto, ctx) {
     return { acoes: [], certeza: null };
   }
   // fala de algo já anotado: corrigir, somar, tirar, trocar, apagar
+  if ((m = t.match(new RegExp(`^(?:entrou|entraram|teve|tinha|foi|foram|deu|veio|passou|gastei|paguei|era|eram)\\s+(?:mais )?(${NUM})${SUFIXO} a mais(?: (?:no|na|nesse|nessa|em|do|da) ?(.*))?$`)))) { const rs = ctx.recentes || []; const x = m[2] && acharNome(m[2], rs.map((r) => ({ id: r.id, nome: r.descricao }))); if (rs.length && (!m[2] || x)) return ok({ tipo: 'ajustar', op: 'somar', valor: lerNumero(m[1].replace(/r\$|us\$|\$/g, ''), moeda), ...(x ? { nome: semAcento(x.nome) } : {}) }); }
+  if (/\d.*\s(na verdade|na real|alias)$/.test(t) && (ctx.recentes || []).length) { const r = interpretar(original.replace(/,?\s+(na verdade|na real|ali[áa]s)[.!]?$/i, '').replace(/^/, 'na verdade '), ctx); if (r.acoes[0] && ['ajustar', 'corrigir'].includes(r.acoes[0].tipo)) return r; }
   { const aj = lerAjuste(original, ctx, { lerData, categoriaPorNome, FORMAS }); if (aj && aj.tipo === 'relancar') return interpretar(aj.texto, ctx); if (aj) for (const k of ['novoNome', ...(aj.op === 'nome' ? ['novo'] : [])]) if (typeof aj[k] === 'string') aj[k] = recuperarAcentos(aj[k], original); if (aj && (aj.tipo !== 'ajustar' || (ctx.recentes || []).length || ['somar', 'subtrair', 'apagar', 'repetido', 'apagar_tudo', 'trocar'].includes(aj.op))) return ok(aj); }
   // conta fixa que mudou ou acabou
   { const k = acharNome(t, ctx.contas || []); let x;
@@ -309,6 +317,13 @@ function lerContaAvulsa(trecho, ctx) {
   const cat = reconhecer(t, receber ? 'receita' : 'despesa', ctx);
   return { tipo: 'criar_conta', nome: l.descricao || (receber ? 'A receber' : 'Conta'), valor: l.valor, frequencia: 'unica', data, tipo_conta: receber ? 'receita' : 'despesa', categoria: cat };
 }
+/* De onde vem a renda: "ganho 2000 dia 20 referente a trabalhar com BJJ Charleston como estrategista" → "BJJ Charleston" */
+function fonteDaRenda(trecho) {
+  const t = semAcento(trecho); if (t.length !== trecho.length || /\bsalario\b/.test(t)) return null;
+  const m = t.match(/\b(?:referente a[o]?|trabalh\w+|presto servicos?|prestando servicos?|clientes?|empresa)\b(?:\s+(?:um|uma|trabalh\w+|com|para|pra|pro|na|no|em|a|o|da|do|de|clientes?|empresa|meu|minha))*\s+/)|| t.match(/\bdia \d{1,2},? (?:d[aoe]|n[ao]|pel[ao]) (?!mes\b|cada\b)/); if (!m) return null;
+  const ini = m.index + m[0].length; const resto = t.slice(ini); const fim = resto.search(/\s*(?:[,.;(]|\b(?:como|todo|toda|no dia|dia|por mes|por semana|que|onde|recebo|ganho|e)\b|\d)/); const nome = trecho.slice(ini, fim < 0 ? undefined : ini + fim).trim().split(/\s+/).slice(0, 4).join(' ');
+  return nome.length > 1 ? capital(nome.slice(0, 40)) : null;
+}
 function lerContaFixa(trecho, ctx) {
   let t = semAcento(trecho); let m; let frequencia = 'mensal'; let dia = null;
   if ((m = t.match(/\btoda (segunda|terca|quarta|quinta|sexta|sabado|domingo)(-feira| feira)?\b/))) { frequencia = 'semanal'; dia = D.DIAS.map(semAcento).indexOf(m[1]); t = t.replace(m[0], ' '); }
@@ -317,8 +332,8 @@ function lerContaFixa(trecho, ctx) {
   if (dia === null || (frequencia === 'mensal' && (dia < 1 || dia > 31))) return null;
   t = t.replace(/\b(por mes|mensal|todo mes|de todo mes|conta fixa|por semana|semanal|do mes|pago|pagamos|pagando)\b/g, ' ');
   const l = lerLancamento(t.replace(/\s+/g, ' ').trim(), trecho, ctx.hoje, ctx, null);
-  if (!l || !l.descricao) return null;
-  return { tipo: 'criar_conta', nome: l.descricao, valor: l.valor, dia, frequencia, sem_dia: semDia, tipo_conta: l.tipo === 'receita' || (l.categoria && ['salario'].includes(l.categoria.chave)) || /\bsalario\b/.test(t) ? 'receita' : 'despesa', categoria: l.categoria };
+  if (!l || !l.descricao) return null; const fonte = l.tipo === 'receita' ? fonteDaRenda(trecho) : null; if (fonte) l.descricao = fonte; else if (l.tipo === 'receita' && /\brenda\b/.test(t) && /^(tenho |temos |mais |outra |uma |segunda )*renda$/.test(semAcento(l.descricao))) l.descricao = 'Outra renda';
+  return { tipo: 'criar_conta', fonte: !!fonte, nome: l.descricao, valor: l.valor, dia, frequencia, sem_dia: semDia, tipo_conta: l.tipo === 'receita' || (l.categoria && ['salario'].includes(l.categoria.chave)) || /\bsalario\b/.test(t) ? 'receita' : 'despesa', categoria: l.categoria };
 }
 function categoriaPorNome(txt, ctx) {
   const t = semAcento(txt);

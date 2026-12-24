@@ -133,3 +133,5 @@ dialog{border:0;border-radius:28px;padding:26px 28px 28px;width:min(520px,calc(1
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media print{.lateral,.barra,.topo .lado,#avisos,.nprint{display:none!important}.app{display:block}body,html{background:#fff}main{padding:0;max-width:none}.bloco,.kpis{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+
+.linhas .lapis{flex:none;display:grid;place-items:center;color:var(--texto2);opacity:.75}.linhas button.toda:hover .lapis{color:var(--azul);opacity:1}

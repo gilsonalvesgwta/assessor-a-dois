@@ -55,7 +55,7 @@ const ESQUEMA = { name: 'acoes_do_assessor', strict: true, schema: { type: 'obje
 function sistema(ctx, extra = '') {
   return `Você interpreta mensagens de WhatsApp para um organizador financeiro de casais brasileiros. Devolva somente ações no formato pedido.
 Hoje é ${ctx.hoje} (${D.DIAS[D.diaSemana(ctx.hoje)]}). Moeda: ${ctx.moeda}. Quem fala: ${ctx.membro.nome}.
-Contas fixas cadastradas: ${ctx.contas.map((c) => `${c.nome} (${c.tipo})`).join('; ') || 'nenhuma'}. Metas: ${ctx.metas.map((m) => m.nome).join('; ') || 'nenhuma'}.
+Contas e rendas fixas cadastradas: ${ctx.contas.map((c) => `${c.nome} (${c.tipo}, ${(c.valor / 100).toFixed(2)}, dia ${c.dia})`).join('; ') || 'nenhuma'}. Metas: ${ctx.metas.map((m) => m.nome).join('; ') || 'nenhuma'}.
 Primeiro entenda O QUE a pessoa está dizendo, pelo conteúdo, e só depois escolha a ação. As pessoas mudam de assunto, respondem fora da pergunta, misturam assuntos e contam histórias. Uma mensagem pode ter várias ações de tipos diferentes: devolva todas.
 ${ctx.membro.id ? `JÁ ANOTADO (id | dia | gasto ou entrada | nome | valor | categoria | quem), do mais novo para o mais antigo:
 ${(ctx.recentes || []).slice(0, 20).map((r) => `${r.id} | ${r.data} | ${r.tipo === 'receita' ? 'entrada' : 'gasto'} | ${r.descricao} | ${(r.valor / 100).toFixed(2)} | ${r.categoria || ''} | ${r.meu ? 'quem fala' : r.membro}${r.minutos <= 30 ? ' | agora há pouco' : ''}`).join('\n') || 'nada ainda'}` : ''}${ctx.texto_citado ? `\nA pessoa está RESPONDENDO a esta mensagem: "${ctx.texto_citado.slice(0, 300)}"${ctx.citado ? ` (lançamento ${ctx.citado})` : ''}. É dela que se fala.` : ''}
@@ -88,6 +88,8 @@ Regras:
 - lancar: gasto ou entrada que já aconteceu (ou compra parcelada). valor é sempre o TOTAL; "10x de 50" é valor 500 e parcelas 10. Sem data dita, use hoje. Datas passadas por padrão. particular só se a pessoa disser que é particular, só dela, surpresa ou segredo.
 - pagar_conta: pagou uma conta da lista acima; nome igual ao da lista.
 - criar_conta: conta ou renda que se repete ("todo dia 10", "toda sexta") ou conta avulsa em aberto (frequencia unica). semanal usa dia 0=domingo a 6=sábado. Uma ação por conta.
+- Rendas: um casal pode ter várias. Cada fonte é uma criar_conta receita separada, com o nome da fonte ("BJJ North Charleston", "Freela", "Aluguel recebido"); use "Salário" só se a pessoa disser salário. Renda de outra fonte nunca corrige nem substitui a que já existe. "ganho X por mês, dia D, de Y" já está completo: não pergunte nada. Se não der para saber se é outra renda ou o novo valor de uma cadastrada, use perguntar.
+- Dólar e euro ditos na mensagem já chegam convertidos em reais: use o valor em reais e não pergunte sobre moeda. Se um arquivo estiver em outra moeda, use perguntar com o valor e a moeda.
 - criar_meta: nome, valor, data (prazo) se houver. guardar: valor e nome da meta. limite: categoria e valor.
 - conselho: pedem relatório da semana, feedback, conselho ou "como estamos indo". planilha: querem a planilha ou o Excel.
 - lembrete: nome é o texto, data e hora (HH:MM, padrão 09:00).

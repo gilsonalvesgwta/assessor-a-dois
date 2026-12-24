@@ -22,6 +22,13 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 - **Planilha:** `planilha` no WhatsApp ou **Relatório → Baixar planilha**. É montada na hora, com tudo o que já foi anotado.
 - **Convite de patrimônio:** configure em **/admin → Interessados**. Sai no fechamento do mês, só com sobra e sem dívida com juros. O contato só é passado com autorização da pessoa.
 
+## Rendas, moeda estrangeira e lembrete diário
+
+- **Várias rendas:** cada fonte é uma renda separada e elas somam. Mesmo nome com outro valor nunca substitui sozinho: o assessor pergunta se é outra renda ou o novo valor.
+- **Dólar e euro:** viram reais pela cotação do Banco Central (`olinda.bcb.gov.br`), atualizada sozinha. Sem cotação, o assessor pergunta quanto dá em reais.
+- **Lembrete de todo dia:** 19h por padrão, um por pessoa. Horário e "Bom dia" em **Ajustes**. Quem não conversa há 3 dias não recebe.
+- **Editar:** `era 115`, `soma 15 no mercado`, `editar` no WhatsApp, ou o lápis no painel.
+
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
 

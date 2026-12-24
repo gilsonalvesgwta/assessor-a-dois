@@ -98,7 +98,14 @@ CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=vers
 `ALTER TABLE combinados ADD COLUMN categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL;
 ALTER TABLE combinados ADD COLUMN teto INTEGER;
 ALTER TABLE casais ADD COLUMN oferta_pausa TEXT;
-CREATE TABLE interesses (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL, nome TEXT NOT NULL, telefone TEXT, valor INTEGER, situacao TEXT NOT NULL DEFAULT 'novo', criado TEXT NOT NULL DEFAULT (datetime('now')));`];
+CREATE TABLE interesses (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL, nome TEXT NOT NULL, telefone TEXT, valor INTEGER, situacao TEXT NOT NULL DEFAULT 'novo', criado TEXT NOT NULL DEFAULT (datetime('now')));`,
+/* 6: renda em moeda estrangeira e cotação */
+`CREATE TABLE cambio (moeda TEXT PRIMARY KEY, reais REAL NOT NULL, data TEXT NOT NULL);
+ALTER TABLE contas ADD COLUMN moeda_orig TEXT;
+ALTER TABLE contas ADD COLUMN valor_orig INTEGER;
+ALTER TABLE contas ADD COLUMN cambio_em TEXT;
+CREATE TRIGGER contas_valor_manual AFTER UPDATE OF valor ON contas WHEN NEW.valor<>OLD.valor AND NEW.moeda_orig IS NOT NULL AND NEW.cambio_em IS OLD.cambio_em BEGIN UPDATE contas SET moeda_orig=NULL, valor_orig=NULL WHERE id=NEW.id; END;`,
+];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {
   db.exec('BEGIN'); try { db.exec(MIGRACOES[versao]); db.exec(`PRAGMA user_version=${versao + 1}`); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
