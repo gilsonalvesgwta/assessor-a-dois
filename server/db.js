@@ -93,7 +93,12 @@ CREATE TRIGGER v_casais AFTER UPDATE OF divisao, guardar, moeda, fuso, avisos, s
 CREATE TRIGGER v_${t}_u AFTER UPDATE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
 CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`).join('\n'),
 /* 4: saber quando a conta fixa foi criada ou mudada, para corrigir pela conversa */
-`ALTER TABLE contas ADD COLUMN criado TEXT;`];
+`ALTER TABLE contas ADD COLUMN criado TEXT;`,
+/* 5: conselho aceito vira meta de gasto da semana; interessados em patrimônio */
+`ALTER TABLE combinados ADD COLUMN categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL;
+ALTER TABLE combinados ADD COLUMN teto INTEGER;
+ALTER TABLE casais ADD COLUMN oferta_pausa TEXT;
+CREATE TABLE interesses (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL, nome TEXT NOT NULL, telefone TEXT, valor INTEGER, situacao TEXT NOT NULL DEFAULT 'novo', criado TEXT NOT NULL DEFAULT (datetime('now')));`];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {
   db.exec('BEGIN'); try { db.exec(MIGRACOES[versao]); db.exec(`PRAGMA user_version=${versao + 1}`); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -116,7 +121,7 @@ const PADRAO = {
   produto_nome: 'Assessor a Dois', assistente_nome: 'Duda', link_venda: '', suporte: '', whatsapp_numero: '',
   canal: 'evolution', evolution_url: '', evolution_instancia: 'assessor-a-dois', meta_phone_id: '', meta_versao: 'v24.0', meta_modelo: 'aviso_assessor', meta_idioma: 'pt_BR',
   ia_url: 'https://api.openai.com/v1', ia_modelo: 'gpt-5.6-luna', ia_audio: 'gpt-transcribe', ia_preco_entrada: '0.20', ia_preco_saida: '1.20', ia_preco_minuto: '0.0045', ia_limite_dia: '80',
-  link_consultoria: '', link_aula: '', link_principios: '', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
+  link_consultoria: '', link_aula: '', link_principios: '', oferta_ligada: '1', oferta_whatsapp: '', oferta_nome: 'Rhus Moreira', oferta_descricao: 'especialista em construir patrimônio com consórcio', oferta_minimo: '200', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
   smtp_servidor: 'smtp.hostinger.com', smtp_porta: '465', smtp_usuario: '', smtp_remetente: '',
 };
 function cfg(chave) {

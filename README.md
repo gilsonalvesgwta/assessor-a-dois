@@ -15,6 +15,13 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 - Textos em `server/conteudo.js`; contas em `server/metodo.js`.
 - Em **/admin → Produto e e-mail**: links da aula ao vivo, da consultoria e do material, e se o conteúdo de fé começa ligado para casais novos.
 
+
+## Conselho, planilha e convite de patrimônio
+
+- **Conselho:** no dia da reunião, cada um recebe o relatório da semana comparado com a anterior, o que deu certo e um conselho com número. Quem responde `topo` transforma o conselho em meta, acompanhada a cada gasto.
+- **Planilha:** `planilha` no WhatsApp ou **Relatório → Baixar planilha**. É montada na hora, com tudo o que já foi anotado.
+- **Convite de patrimônio:** configure em **/admin → Interessados**. Sai no fechamento do mês, só com sobra e sem dívida com juros. O contato só é passado com autorização da pessoa.
+
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
 

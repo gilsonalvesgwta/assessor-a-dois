@@ -141,7 +141,12 @@ function interpretar(texto, ctx) {
     if (x && !/\d/.test(t)) { const nome = x[2].trim(); if (/^conta/.test(x[1])) { const k = acharNome(nome, ctx.contas || []); if (k) return ok({ tipo: 'encerrar_conta', conta_id: k.id }); } else if (/^limite/.test(x[1])) { const c = categoriaPorNome(nome, ctx); if (c) return ok({ tipo: 'tirar_limite', categoria: c }); } else if (/^(sonho|meta)/.test(x[1])) { const g = acharNome(nome, ctx.metas || []) || ((ctx.metas || []).length === 1 && !nome ? ctx.metas[0] : null); if (g) return ok({ tipo: 'apagar_sonho', meta_id: g.id }); } else return ok({ tipo: 'apagar_combinado' }); } }
   if (/^(apaga|apagar|apaga isso|apaga o ultimo|apagar o ultimo|exclui|excluir|remove|cancela o ultimo|apaga esse)$/.test(so) && (ctx.recentes || []).length) return ok({ tipo: 'ajustar', op: 'apagar' });
   if (/^(desfazer|desfaz|volta|voltar|volta atras|apaga|apagar|apaga isso|apaga o ultimo|apagar o ultimo|exclui|excluir|remove|cancela o ultimo|apaga esse)$/.test(so)) return ok({ tipo: 'desfazer' });
-  if (/^(painel|link|link do painel|abrir painel|acessar|acesso|entrar|site|planilha|meu painel|manda o link|dashboard)$/.test(so)) return ok({ tipo: 'painel' });
+  if (/^(painel|link|link do painel|abrir painel|acessar|acesso|entrar|site|meu painel|manda o link|dashboard)$/.test(so)) return ok({ tipo: 'painel' });
+  if (/^(planilha|minha planilha|nossa planilha|a planilha|excel|(me )?(manda|envia|quero|baixar|gerar|ver) (a |minha |nossa |o )?(planilha|excel)( atualizada)?|planilha atualizada|exportar)$/.test(so)) return ok({ tipo: 'planilha' });
+  if (/^((me )?(da|de|quero|preciso de) (um |uns )?(conselhos?|feedback)|conselhos?|conselho da semana|feedback|feedback da semana|como (fomos|foi|estamos indo)( n?a?esta| na| a)? semana|como foi (a |nossa |a nossa )?semana|relatorio da semana)$/.test(so)) return ok({ tipo: 'conselho' });
+  if (/^((nos )?topo|topamos|aceito|aceitamos|bora|combinado|fechado|vamos nessa|topo sim)$/.test(so)) return ok({ tipo: 'topo' });
+  if (/^(tenho interesse|temos interesse|tenho interesse sim|sim,? tenho interesse|me interessa|quero saber mais|tenho sim interesse|interesse)$/.test(so)) return ok({ tipo: 'interesse' });
+  if (/^(sem convites?|nao tenho interesse|sem interesse|nao me ofereca mais|nao quero (receber )?convites?|parar convites?)$/.test(so)) return ok({ tipo: 'sem_convites' });
   if (/^(convidar|convite|convida|convidar (meu|minha) .*|adicionar (meu|minha) .*|link do convite)$/.test(so)) return ok({ tipo: 'convidar' });
   if (/^(dica|dicas|sugestao|sugestoes|onde posso economizar|como economizar|onde economizar|onde cortar|me da uma dica)$/.test(so)) return ok({ tipo: 'consulta', assunto: 'dicas' });
   // método Riqueza a Dois
