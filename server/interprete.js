@@ -111,7 +111,7 @@ function acharNome(t, itens) {
 }
 
 function interpretar(texto, ctx) {
-  const original = String(texto || '').replace(/[*_~]/g, '').replace(/\b(\d{1,3}) mil e (\d{1,3})\b/gi, (_, a, b) => String(+a * 1000 + (+b))).replace(/\s+/g, ' ').trim();
+  const original = juntarLinhas(String(texto || '')).replace(/[*_~]/g, '').replace(/\b(\d{1,3}) mil e (\d{1,3})\b/gi, (_, a, b) => String(+a * 1000 + (+b))).replace(/\s+/g, ' ').trim();
   const t = semAcento(original).replace(/^(oi|ola|bom dia|boa tarde|boa noite|opa|e ai|hey|ei|duda|assessor)[\s,!.]+(?=\S{3,})/, '').trim();
   const so = t.replace(/[^a-z0-9$/\s]/g, '').trim();
   const { hoje, moeda = 'BRL' } = ctx;
@@ -243,10 +243,16 @@ function interpretar(texto, ctx) {
   return { acoes: [], certeza: null };
 }
 /* Separa "mercado 50, gasolina 100 e farmácia 30" só quando cada pedaço tem o seu número */
+/* Uma coisa por linha: cada linha com número é um item; linha solta se junta à vizinha */
+function juntarLinhas(texto) {
+  const ls = texto.split(/\n+/).map((l) => l.replace(/^\s*[-•·]\s*/, '').trim()).filter(Boolean); if (ls.filter((l) => /\d/.test(l)).length < 2) return ls.join(' ');
+  const r = []; let antes = ''; ls.forEach((l, i) => { if (/\d/.test(l)) { r.push(antes ? `${antes} ${l}` : l); antes = ''; } else if (!r.length || /^(r\$\s*)?[\d.,]+( reais)?$/i.test(ls[i + 1] || '')) antes = `${antes} ${l}`.trim(); else r[r.length - 1] += ` ${l}`; });
+  return r.map((l) => l.replace(/[;,.]+$/, '')).join('; ');
+}
 function separar(texto) {
   let partes = texto.split(/\n+|;|,\s+(?=\D)|,(?=\s*[a-zA-ZÀ-ú])/).map((p) => p.trim()).filter(Boolean);
   const comNumero = (p) => /\d/.test(p.replace(/\b\d{1,2}\s*(x|vezes)\b/gi, '').replace(/\bdia \d+\b/gi, ''));
-  partes = partes.flatMap((p) => { const s = p.split(/\s+e\s+/i); return s.length > 1 && s.every(comNumero) ? s : [p]; });
+  partes = partes.flatMap((p) => { const s = p.replace(/^e\s+/i, '').split(/\s+e\s+/i); if (s.length < 2) return s; if (s.every(comNumero)) return s; if (!comNumero(s[0])) return [p]; const g = []; let solto = ''; for (const x of s) { const y = solto ? `${solto} e ${x}` : x; if (comNumero(x)) { g.push(y); solto = ''; } else solto = y; } if (solto) g[g.length - 1] += ` e ${solto}`; return g; });
   if (partes.length > 1 && partes.every(comNumero)) return partes;
   return [texto];
 }
