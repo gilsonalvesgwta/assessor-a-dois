@@ -91,7 +91,7 @@ function zerar(casalId, tudo) {
     const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado']);
     rodar("UPDATE contas SET ativa=0 WHERE casal_id=? AND frequencia='unica'", casalId); rodar('DELETE FROM pendencias WHERE membro_id IN (SELECT id FROM membros WHERE casal_id=?)', casalId);
     if (!tudo) return; some(['contas', 'metas', 'dividas', 'jornada', 'lembretes', 'mensagens']);
-    rodar('UPDATE categorias SET limite=NULL WHERE casal_id=?', casalId); rodar("UPDATE casais SET guardar=0, dizimo=0, acordos='{}', jornada_inicio=NULL WHERE id=?", casalId); rodar("UPDATE membros SET etapa='renda' WHERE casal_id=?", casalId);
+    rodar('UPDATE categorias SET limite=NULL WHERE casal_id=?', casalId); rodar('DELETE FROM categorias WHERE casal_id=? AND chave IS NULL', casalId); rodar("UPDATE casais SET formas='[]', reuniao_dia=0, reuniao_hora=18, guardar=0, dizimo=0, acordos='{}', jornada_inicio=NULL WHERE id=?", casalId); rodar("UPDATE membros SET etapa='renda' WHERE casal_id=?", casalId);
   });
 }
 const novoLote = () => token(9);

@@ -113,6 +113,15 @@ function acharNome(t, itens) {
   return achou;
 }
 
+/* "apaga tudo da minha conta", "quero zerar", "começar do zero": tudo; "zera os lançamentos": só eles */
+function lerZerar(t) {
+  if (/\?$/.test(t) || /\d/.test(t) || /\b(nao|nunca) (quero |precisa |e pra |era pra |)?(zer|apag|limp|come)/.test(t)) return null; const V = '(?:zer(?:a|ar|e|em)|reset(?:a|ar|e)|reinici(?:a|ar|e)|limp(?:a|ar|e)|apag(?:a|ar|ue|uem)|exclu(?:i|ir|a)|delet(?:a|ar|e)|remov(?:e|er|a))';
+  const forte = /\b(comeca|comecar|comece|recomeca|recomecar|recomece|voltar|volta)\b.{0,25}\b(do zero|de novo|como no (primeiro dia|comeco|inicio))\b/.test(t); const so = new RegExp(`^(?:${V}|zerar ele|zera ele)$`).test(t) && /^(zer|reset|reinic)/.test(t);
+  const lanc = new RegExp(`\\b${V}\\b.{0,20}\\b(?:(?:todos? )?(?:os )?|meus |nossos )(?:lancamentos|gastos|registros|entradas)\\b`).test(t) && /\b(tod[oa]s?|zer\w*|reset\w*|limp\w*)\b/.test(t);
+  const alvo = '(?:tudo|todos os (?:meus |nossos )?dados|todas as informacoes|(?:a |as |o |os |minha |minhas |meu |meus |nossa |nossos |esta |essa )*(?:conta|dados|informacoes|historico|painel|sistema|cadastro))'; const resto = '(?: (?:isso|ai|la|mesmo|da|do|de|dos|das|na|no|nos|minha|meu|nossa|nosso|conta|contas|dados|painel|sistema|que|eu|a gente|lancei|anotei|coloquei|mandei|tem|tinha|esta|registrado|anotado|agora|por favor|pfv|completamente|geral|gilson))*';
+  const tudo = new RegExp(`\\b${V}\\s+${alvo}${resto}(?:$|[,.;!]| e )`).test(t) && !(/\bconta\b/.test(t) && !/\btudo|tod[oa]s\b/.test(t) && !/^.{0,40}\b(zer|reset|limp|reinici)/.test(t));
+  if (lanc && !forte && !/\btudo\b.*\b(conta|dados)\b/.test(t)) return { tipo: 'zerar', tudo: false }; if (forte || tudo) return { tipo: 'zerar', tudo: true }; if (so) return { tipo: 'zerar' }; return null;
+}
 function interpretar(texto, ctx) {
   const original = juntarLinhas(porExtenso(String(texto || ''))).replace(/[*_~]/g, '').replace(/\b(\d{1,3}) mil e (\d{1,3})\b/gi, (_, a, b) => String(+a * 1000 + (+b))).replace(/\s+/g, ' ').trim();
   const t = semAcento(original).replace(/^(oi|ola|bom dia|boa tarde|boa noite|opa|e ai|hey|ei|duda|assessor)[\s,!.]+(?=\S{3,})/, '').trim();
@@ -127,7 +136,9 @@ function interpretar(texto, ctx) {
   if (/^(oi+|ola|bom dia|boa tarde|boa noite|opa|e ai|tudo bem|hey|ei|hello)$/.test(so)) return ok({ tipo: 'saudacao' });
   if (/^(obrigad[oa]|valeu|vlw|show|top|perfeito|otimo|legal|muito obrigad[oa]|gratidao)$/.test(so)) return ok({ tipo: 'agradecimento' });
   if (/^(ajuda|menu|help|comandos|opcoes|como funciona|o que voce faz|o que vc faz|como usar)$/.test(so)) return ok({ tipo: 'ajuda' });
-  if (/^(zerar|zera|zera tudo|zerar tudo|zerar (os )?(lancamentos|gastos|dados)|zera (os )?(lancamentos|gastos|dados)|resetar|reseta|reseta tudo|reiniciar|(quero )?(comecar|recomecar)( tudo)?( do zero| de novo)|apaga tudo|apagar tudo|limpa tudo|limpar tudo)$/.test(so)) return ok({ tipo: 'zerar' });
+{ const z = lerZerar(t); if (z) return ok(z); }
+  { const x = t.match(/^(?:pode |quero |por favor |favor )*(?:apaga|apagar|apague|exclui|excluir|exclua|remove|remover|remova|tira|tirar|deleta|deletar|cancela|cancelar)\s+(?:o |a |os |as |meu |minha |nosso |nossa )*(contas?|limites?|sonhos?|metas?|combinados?)(?: fixas?)?(?: d[aeo]s?| para| pra)?\s*(.*)$/);
+    if (x && !/\d/.test(t)) { const nome = x[2].trim(); if (/^conta/.test(x[1])) { const k = acharNome(nome, ctx.contas || []); if (k) return ok({ tipo: 'encerrar_conta', conta_id: k.id }); } else if (/^limite/.test(x[1])) { const c = categoriaPorNome(nome, ctx); if (c) return ok({ tipo: 'tirar_limite', categoria: c }); } else if (/^(sonho|meta)/.test(x[1])) { const g = acharNome(nome, ctx.metas || []) || ((ctx.metas || []).length === 1 && !nome ? ctx.metas[0] : null); if (g) return ok({ tipo: 'apagar_sonho', meta_id: g.id }); } else return ok({ tipo: 'apagar_combinado' }); } }
   if (/^(apaga|apagar|apaga isso|apaga o ultimo|apagar o ultimo|exclui|excluir|remove|cancela o ultimo|apaga esse)$/.test(so) && (ctx.recentes || []).length) return ok({ tipo: 'ajustar', op: 'apagar' });
   if (/^(desfazer|desfaz|volta|voltar|volta atras|apaga|apagar|apaga isso|apaga o ultimo|apagar o ultimo|exclui|excluir|remove|cancela o ultimo|apaga esse)$/.test(so)) return ok({ tipo: 'desfazer' });
   if (/^(painel|link|link do painel|abrir painel|acessar|acesso|entrar|site|planilha|meu painel|manda o link|dashboard)$/.test(so)) return ok({ tipo: 'painel' });
@@ -189,7 +200,7 @@ function interpretar(texto, ctx) {
     if (v && (meta || !/^coloquei|^depositei|^investi/.test(t))) return ok({ tipo: 'guardar', valor: v, meta_id: meta ? meta.id : null });
   }
   // nova meta
-  if ((m = t.match(new RegExp(`^(?:quero juntar|queremos juntar|nova meta|criar meta|meta|quero guardar|queremos guardar|nosso sonho e|meu sonho e|sonho)\\b:?\\s*(.*)$`)))) {
+  if ((m = t.match(new RegExp(`^(?:quero juntar|queremos juntar|vamos juntar|juntar|quero economizar|economizar|nova meta|criar meta|meta|quero guardar|queremos guardar|nosso sonho e|meu sonho e|sonho)\\b:?\\s*(.*)$`)))) {
     const n = m[1].match(new RegExp(`(${NUM})${SUFIXO}`));
     if (n) {
       const v = lerNumero(n[1], moeda); let resto = m[1].replace(n[0], ' '); let prazo = null; let p;
