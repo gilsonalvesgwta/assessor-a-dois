@@ -33,7 +33,7 @@ function lerEvolution(corpo) {
     const k = d.key || {}; const jid = k.remoteJid || ''; if (k.fromMe || /@(g\.us|broadcast|newsletter)/.test(jid)) return null;
     const real = /@lid$/.test(jid) ? (k.remoteJidAlt || k.senderPn || d.senderPn || '') : jid; if (!real) { registrar('erro', 'WhatsApp', 'Mensagem sem número (só o código @lid). Atualize a Evolution.'); return null; }
     let msg = d.message || {}; msg = msg.ephemeralMessage?.message || msg.viewOnceMessageV2?.message || msg.documentWithCaptionMessage?.message || msg;
-    const base = { canal: 'evolution', telefone: real, destino: canonico(real), nome: d.pushName, externo: k.id ? `evo:${k.id}` : null };
+    const base = { canal: 'evolution', telefone: real, destino: canonico(real), nome: d.pushName, externo: k.id ? `evo:${k.id}` : null }; const cx = msg.extendedTextMessage?.contextInfo || msg.audioMessage?.contextInfo || msg.imageMessage?.contextInfo || d.contextInfo; const qm = cx?.quotedMessage; if (qm) base.citada = qm.conversation || qm.extendedTextMessage?.text || qm.imageMessage?.caption || '';
     if (msg.audioMessage || msg.imageMessage || msg.documentMessage) {
       const x = msg.audioMessage || msg.imageMessage || msg.documentMessage; const tipo = msg.audioMessage ? 'audio' : msg.imageMessage ? 'imagem' : 'documento';
       if (+(x.fileLength?.low ?? x.fileLength ?? 0) > MAX) return { ...base, tipo: 'texto', texto: '[arquivo grande demais]' };
@@ -51,7 +51,7 @@ function lerMeta(corpo) {
     const v = ch.value || {}; if (v.metadata && v.metadata.phone_number_id !== cfg('meta_phone_id')) continue;
     for (const s of v.statuses || []) if (s.status === 'failed') registrar('erro', 'WhatsApp', `Meta não entregou: ${s.errors?.[0]?.title || ''} ${s.errors?.[0]?.message || ''}`);
     for (const m of v.messages || []) {
-      const base = { canal: 'meta', telefone: m.from, destino: m.from, nome: v.contacts?.[0]?.profile?.name, externo: `meta:${m.id}` }; const x = m.audio || m.image || m.document;
+      const base = { canal: 'meta', telefone: m.from, destino: m.from, nome: v.contacts?.[0]?.profile?.name, externo: `meta:${m.id}` }; if (m.context?.id) base.citada = (um('SELECT texto FROM mensagens WHERE externo=?', `meta:${m.context.id}`) || {}).texto || ''; const x = m.audio || m.image || m.document;
       if (x) r.push({ ...base, tipo: m.audio ? 'audio' : m.image ? 'imagem' : 'documento', texto: x.caption || '', baixar: async () => { const h = { Authorization: `Bearer ${cfg('meta_token')}` }; const i = await chamar(`https://graph.facebook.com/${cfg('meta_versao')}/${x.id}`, { headers: h }); if (i.file_size > MAX) throw new Error('arquivo grande demais'); const a = await rede.fetch(i.url, { headers: h, signal: AbortSignal.timeout(30000) }); if (!a.ok) throw new Error(`mídia ${a.status}`); return { buffer: Buffer.from(await a.arrayBuffer()), mime: i.mime_type || x.mime_type, nome: x.filename }; } });
       else { const texto = m.text?.body || m.button?.text || m.interactive?.button_reply?.title; if (texto) r.push({ ...base, tipo: 'texto', texto }); }
     }

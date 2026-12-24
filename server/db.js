@@ -91,7 +91,9 @@ DROP TRIGGER v_casais;
 CREATE TRIGGER v_casais AFTER UPDATE OF divisao, guardar, moeda, fuso, avisos, status, acesso_ate, dizimo, fe, reuniao_dia, reuniao_hora, formas, acordos, jornada_inicio ON casais BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.id; END;
 ` + ['semanas', 'paz', 'quadros', 'dividas', 'jornada'].map((t) => `CREATE TRIGGER v_${t}_i AFTER INSERT ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
 CREATE TRIGGER v_${t}_u AFTER UPDATE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
-CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`).join('\n')];
+CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`).join('\n'),
+/* 4: saber quando a conta fixa foi criada ou mudada, para corrigir pela conversa */
+`ALTER TABLE contas ADD COLUMN criado TEXT;`];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {
   db.exec('BEGIN'); try { db.exec(MIGRACOES[versao]); db.exec(`PRAGMA user_version=${versao + 1}`); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }

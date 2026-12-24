@@ -54,10 +54,46 @@ function contexto(m) {
   return {
     casal: c, membro: m, hoje: D.hoje(c.fuso), moeda: c.moeda, formas: c.formas,
     contas: todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1', c.id).filter((k) => k.frequencia !== 'unica' || !contaPaga(k.id)), metas: todos('SELECT * FROM metas WHERE casal_id=? AND ativa=1', c.id),
-    proprias: categorias(c.id), aprendizado: todos('SELECT * FROM aprendizado WHERE casal_id=?', c.id),
+    recentes: recentes(m), par: (parceiro(m) || {}).nome || null, proprias: categorias(c.id), aprendizado: todos('SELECT * FROM aprendizado WHERE casal_id=?', c.id),
   };
 }
 
+/* O que foi anotado há pouco, do mais novo para o mais antigo. Parcelas viram um item só com o total. */
+function recentes(m, lim = 25) {
+  const hoje = D.hoje(casal(m.casal_id).fuso);
+  return todos("SELECT MIN(l.id) id, MAX(l.id) ult, l.descricao, SUM(l.valor) valor, l.tipo, MIN(l.data) data, l.particular, l.grupo, COUNT(*) n, l.membro_id, l.forma, l.conta_id, MIN(l.lote) lote, MIN(l.criado) criado, k.nome categoria, k.chave, p.nome membro, CAST((julianday('now')-julianday(MIN(l.criado)))*1440 AS INTEGER) minutos FROM lancamentos l LEFT JOIN categorias k ON k.id=l.categoria_id LEFT JOIN membros p ON p.id=l.membro_id WHERE l.casal_id=? AND (l.membro_id=? OR l.particular=0) AND (l.criado>=datetime('now','-3 days') OR l.data>=?) GROUP BY COALESCE(l.grupo, l.id) ORDER BY (l.criado>=datetime('now','-3 days')) DESC, ult DESC LIMIT ?", m.casal_id, m.id, D.somarDias(hoje, -20), lim).map((x) => ({ ...x, meu: x.membro_id === m.id }));
+}
+const linhasDe = (m, id) => { const l = um('SELECT * FROM lancamentos WHERE id=? AND casal_id=?', id, m.casal_id); if (!l || (l.particular && l.membro_id !== m.id)) throw new Erro('Não achei esse lançamento.', 404); return l.grupo ? todos('SELECT * FROM lancamentos WHERE casal_id=? AND grupo=? ORDER BY parcela', m.casal_id, l.grupo) : [l]; };
+/* Muda um lançamento (todas as parcelas juntas) e devolve como estava, para o "desfazer" */
+function alterar(m, id, x) {
+  const ls = linhasDe(m, id); const antes = ls.map((l) => ({ ...l })); const l0 = ls[0]; const tipo = x.tipo || l0.tipo;
+  transacao(() => {
+    if (x.valor) parcelar(x.valor, ls.length).forEach((v, i) => rodar('UPDATE lancamentos SET valor=? WHERE id=?', v, ls[i].id));
+    if (x.data) ls.forEach((l, i) => rodar('UPDATE lancamentos SET data=? WHERE id=?', D.somarMesesData(x.data, i), l.id));
+    let cat = x.categoria ? resolverCategoria(m.casal_id, x.categoria, tipo) : x.tipo && x.tipo !== l0.tipo ? resolverCategoria(m.casal_id, x.categoriaNova, tipo) : null;
+    for (const l of ls) {
+      if (x.tipo) rodar('UPDATE lancamentos SET tipo=?, particular=CASE WHEN ?=\'receita\' THEN 0 ELSE particular END, conta_id=CASE WHEN tipo<>? THEN NULL ELSE conta_id END WHERE id=?', tipo, tipo, tipo, l.id);
+      if (cat) rodar('UPDATE lancamentos SET categoria_id=? WHERE id=?', cat.id, l.id); if (x.descricao) rodar('UPDATE lancamentos SET descricao=? WHERE id=?', String(x.descricao).slice(0, 80), l.id); if (x.forma) rodar('UPDATE lancamentos SET forma=? WHERE id=?', String(x.forma).slice(0, 40), l.id);
+      if (typeof x.particular === 'boolean' && tipo === 'despesa' && l.membro_id === m.id) rodar('UPDATE lancamentos SET particular=? WHERE id=?', x.particular ? 1 : 0, l.id);
+      if (x.membro_id && um('SELECT 1 FROM membros WHERE id=? AND casal_id=?', x.membro_id, m.casal_id)) rodar('UPDATE lancamentos SET membro_id=?, particular=CASE WHEN ?=membro_id THEN particular ELSE 0 END WHERE id=?', x.membro_id, x.membro_id, l.id);
+    }
+    if (x.categoria && !l0.particular && !x.descricao) aprender(m.casal_id, l0.descricao, cat.id);
+  });
+  return antes;
+}
+function apagarLanc(m, id) { const ls = linhasDe(m, id); for (const l of ls) rodar('DELETE FROM lancamentos WHERE id=?', l.id); return ls; }
+/* Volta as linhas ao que eram; as que foram apagadas renascem */
+function restaurar(m, linhas, remover = []) { transacao(() => { for (const id of remover) rodar('DELETE FROM lancamentos WHERE id=? AND casal_id=?', id, m.casal_id); for (const l of linhas || []) if (l.casal_id === m.casal_id) { const ks = Object.keys(l); if (um('SELECT 1 FROM lancamentos WHERE id=?', l.id)) rodar(`UPDATE lancamentos SET ${ks.map((k) => `${k}=?`).join(',')} WHERE id=?`, ...ks.map((k) => l[k]), l.id); else rodar(`INSERT INTO lancamentos(${ks.join(',')}) VALUES(${ks.map(() => '?').join(',')})`, ...ks.map((k) => l[k])); } }); }
+
+/* Começar de novo. "lancamentos" mantém contas fixas, sonhos e ajustes; "tudo" deixa como no primeiro dia. */
+function zerar(casalId, tudo) {
+  transacao(() => {
+    const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado']);
+    rodar("UPDATE contas SET ativa=0 WHERE casal_id=? AND frequencia='unica'", casalId); rodar('DELETE FROM pendencias WHERE membro_id IN (SELECT id FROM membros WHERE casal_id=?)', casalId);
+    if (!tudo) return; some(['contas', 'metas', 'dividas', 'jornada', 'lembretes', 'mensagens']);
+    rodar('UPDATE categorias SET limite=NULL WHERE casal_id=?', casalId); rodar("UPDATE casais SET guardar=0, dizimo=0, acordos='{}', jornada_inicio=NULL WHERE id=?", casalId); rodar("UPDATE membros SET etapa='renda' WHERE casal_id=?", casalId);
+  });
+}
 const novoLote = () => token(9);
 function lancar(m, itens, origem = 'texto', lote = novoLote()) {
   if (!itens.length) throw new Erro('Nada para lançar.');
@@ -116,10 +152,10 @@ function criarConta(m, i) {
   const cat = i.categoria_id ? resolverCategoria(c.id, { id: i.categoria_id }, tipo) : resolverCategoria(c.id, i.categoria || (tipo === 'receita' ? { chave: 'salario' } : null), tipo);
   // mesma conta cadastrada de novo: atualiza em vez de duplicar
   const igual = todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1 AND tipo=? AND frequencia=?', c.id, tipo, f).filter((k) => f !== 'unica' || !contaPaga(k.id)).find((k) => semAcento(k.nome) === semAcento(nome) && (tipo === 'despesa' || k.membro_id === m.id));
-  if (igual) { rodar('UPDATE contas SET valor=?, dia=?, mes=? WHERE id=?', i.valor, dia, i.mes || null, igual.id); if (vence && i.data) rodar('UPDATE contas SET inicio=? WHERE id=?', vence, igual.id); return { ...igual, valor: i.valor, dia, inicio: vence && i.data ? vence : igual.inicio, atualizada: true }; }
+  if (igual) { rodar("UPDATE contas SET valor=?, dia=?, mes=?, criado=datetime('now') WHERE id=?", i.valor, dia, i.mes || null, igual.id); if (vence && i.data) rodar('UPDATE contas SET inicio=? WHERE id=?', vence, igual.id); return { ...igual, valor: i.valor, dia, inicio: vence && i.data ? vence : igual.inicio, atualizada: true }; }
   const inicio = vence || (f === 'mensal' ? hoje.slice(0, 7) + '-01' : hoje);
   const dono = i.membro_id === null ? null : (i.membro_id || (tipo === 'receita' ? m.id : null));
-  const id = Number(rodar('INSERT INTO contas(casal_id,tipo,nome,valor,frequencia,dia,mes,categoria_id,membro_id,avisar,inicio) VALUES(?,?,?,?,?,?,?,?,?,?,?)', c.id, tipo, nome, i.valor, f, dia, f === 'anual' ? i.mes : null, cat.id, dono, Number.isInteger(i.avisar) ? i.avisar : 3, (f !== 'unica' && i.inicio) || inicio).lastInsertRowid);
+  const id = Number(rodar("INSERT INTO contas(casal_id,tipo,nome,valor,frequencia,dia,mes,categoria_id,membro_id,avisar,inicio,criado) VALUES(?,?,?,?,?,?,?,?,?,?,?,datetime('now'))", c.id, tipo, nome, i.valor, f, dia, f === 'anual' ? i.mes : null, cat.id, dono, Number.isInteger(i.avisar) ? i.avisar : 3, (f !== 'unica' && i.inicio) || inicio).lastInsertRowid);
   return um('SELECT * FROM contas WHERE id=?', id);
 }
 function pagarConta(m, contaId, { valor, competencia, origem = 'texto' } = {}) {
@@ -166,6 +202,8 @@ function desfazer(m) {
   const ultimaMsg = um("SELECT dados FROM pendencias WHERE membro_id=? AND tipo='ultimo'", m.id);
   const ref = ultimaMsg ? JSON.parse(ultimaMsg.dados) : null;
   if (ref && ref.aporte) { const a = um('SELECT * FROM aportes WHERE lote=? AND casal_id=?', ref.aporte, m.casal_id); if (a) { rodar('DELETE FROM aportes WHERE id=?', a.id); limparPendencia(m); return [{ descricao: 'Valor guardado', valor: a.valor }]; } }
+  if (ref && (ref.antes || ref.remover)) { restaurar(m, ref.antes, ref.remover); limparPendencia(m); return [{ voltou: true, texto: ref.texto }]; }
+  if (ref && ref.conta) { const k = ref.conta; rodar('UPDATE contas SET valor=?, dia=?, ativa=1 WHERE id=? AND casal_id=?', k.valor, k.dia, k.id, m.casal_id); limparPendencia(m); return [{ voltou: true, texto: k.nome }]; }
   if (!l) return [];
   const itens = todos('SELECT descricao, SUM(valor) valor FROM lancamentos WHERE casal_id=? AND lote=? GROUP BY COALESCE(grupo, id)', m.casal_id, l.lote);
   rodar('DELETE FROM lancamentos WHERE casal_id=? AND lote=?', m.casal_id, l.lote); limparPendencia(m);
@@ -213,4 +251,4 @@ const linkConvite = (c) => { const n = canonico(cfg('whatsapp_numero')); const t
 
 for (const p of todos('SELECT id, casal_id, nome FROM membros')) if (arrumarNome(p.nome) !== p.nome) { rodar('UPDATE membros SET nome=? WHERE id=?', arrumarNome(p.nome), p.id); atualizarNomeCasal(p.casal_id); }
 
-module.exports = { contaPaga, Erro, criarCasal, casal, membros, membro, parceiro, acessoAtivo, atualizarNomeCasal, entrarNoCasal, categorias, resolverCategoria, contexto, lancar, ocorrencias, datasDaConta, criarConta, pagarConta, criarMeta, metas, guardar, desfazer, corrigir, aprender, definirLimite, mascarar, pendencia, guardarPendencia, limparPendencia, criarAcesso, linkPainel, linkConvite };
+module.exports = { zerar, recentes, alterar, apagarLanc, restaurar, contaPaga, Erro, criarCasal, casal, membros, membro, parceiro, acessoAtivo, atualizarNomeCasal, entrarNoCasal, categorias, resolverCategoria, contexto, lancar, ocorrencias, datasDaConta, criarConta, pagarConta, criarMeta, metas, guardar, desfazer, corrigir, aprender, definirLimite, mascarar, pendencia, guardarPendencia, limparPendencia, criarAcesso, linkPainel, linkConvite };

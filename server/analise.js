@@ -129,4 +129,10 @@ function pauta(casalId) {
   const pergunta = d && /^(alta|lim|vermelho|miudos)/.test(d.chave) ? 'O que cada um topa segurar na próxima semana?' : ms.length ? `Quanto dá para guardar para ${ms[0].nome} na próxima semana?` : 'Qual é o primeiro sonho que vocês querem pagar à vista?';
   return { semana: seg, feita: !!um('SELECT 1 FROM conversas_casal WHERE casal_id=? AND semana=?', casalId, seg), anterior: antes || null, bom, atencao: d ? { titulo: d.titulo, texto: d.texto } : { titulo: 'Nada fora do normal', texto: 'Sem ponto de atenção nesta semana.' }, proximas: venc.slice(0, 5), pergunta, combinados: todos('SELECT * FROM combinados WHERE casal_id=? AND semana=? ORDER BY id', casalId, seg) };
 }
-module.exports = { ritmo, lancs, soma, porCategoria, mes, historico, parcelas, dicas, pauta, acerto };
+/* Dois meses lado a lado. Com "ate", conta só até aquele dia do mês, para comparar de forma justa com o mês em andamento */
+function comparar(casalId, a, b, ate = 31) {
+  const hoje = D.hoje(dom.casal(casalId).fuso); const lado = (mes) => { const xs = lancs(casalId, mes + '-01', D.diaDoMes(mes, ate)).filter((l) => l.data <= hoje); const g = xs.filter((l) => l.tipo === 'despesa'); const e = xs.filter((l) => l.tipo === 'receita'); const ini = mes + '-01'; const guardado = um('SELECT COALESCE(SUM(valor),0) t FROM aportes WHERE casal_id=? AND data BETWEEN ? AND ?', casalId, ini, D.diaDoMes(mes, ate)).t; return { mes, nome: D.nomeMes(mes), entrou: soma(e), saiu: soma(g), saldo: soma(e) - soma(g), guardado, n: xs.length, cats: porCategoria(g), fontes: porCategoria(e) }; };
+  const x = lado(a); const y = lado(b); const junta = (k) => { const m = new Map(); for (const [i, l] of [x, y].entries()) for (const c of l[k]) { if (!m.has(c.nome)) m.set(c.nome, { nome: c.nome, icone: c.icone, a: 0, b: 0 }); m.get(c.nome)[i ? 'b' : 'a'] = c.total; } return [...m.values()].map((c) => ({ ...c, dif: c.b - c.a })).sort((p, q) => Math.max(q.a, q.b) - Math.max(p.a, p.b)); };
+  const categorias = junta('cats'); const fontes = junta('fontes'); delete x.cats; delete y.cats; delete x.fontes; delete y.fontes; return { a: x, b: y, categorias, fontes };
+}
+module.exports = { comparar, ritmo, lancs, soma, porCategoria, mes, historico, parcelas, dicas, pauta, acerto };
