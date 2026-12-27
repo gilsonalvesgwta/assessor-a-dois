@@ -58,6 +58,12 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 - Gasto particular nunca vira aviso. Corrigir ou desfazer antes de sair vale.
 - Cada pessoa escolhe: na hora, uma vez por dia ou não receber (`novidades`, `novidades uma vez por dia`, `parar novidades`, ou **Ajustes**). `parar avisos` também desliga.
 
+## Sininho do painel
+
+- `server/sino.js`, tabela `notificacoes`, tela **Avisos** e o sino no alto de toda tela, com o número de avisos não vistos. Não depende do WhatsApp nem de quem parou os avisos.
+- Conta a vencer, limite, gasto do dia e lembrete da noite nascem quando a pessoa abre o painel e somem quando deixam de valer. O que o par anota aparece na hora; o texto é montado na leitura, então correção vale e o que é particular não aparece.
+- O painel aberto confere a cada 10 segundos (`/api/versao`, campo `avisos`). Com o painel fechado não há aviso no celular (isso exigiria notificação push).
+
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
 

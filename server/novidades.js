@@ -41,7 +41,7 @@ function rodada(enviar) {
 }
 function escolher(m, op) {
   rodar('UPDATE membros SET novidades=? WHERE id=?', op, m.id); if (op) rodar('UPDATE membros SET silenciado=0 WHERE id=?', m.id); else rodar('DELETE FROM novidades WHERE para_id=?', m.id); const p = dom.parceiro(m); const N = p ? p.nome : 'a outra pessoa';
-  return op === 1 ? `Combinado: quando ${N} anotar algo, eu conto para você. O que for particular não entra.` : op === 2 ? `Combinado: conto uma vez por dia, à noite, o que ${N} anotou.` : `Certo, não aviso mais quando ${N} anotar algo. Tudo continua no *painel*. Para voltar, mande *voltar novidades*.`;
+  return op === 1 ? `Combinado: quando ${N} anotar algo, eu conto para você. O que for particular não entra.` : op === 2 ? `Combinado: conto uma vez por dia, à noite, o que ${N} anotou.` : `Certo, não aviso mais quando ${N} anotar algo. Continua aparecendo no sininho do *painel*. Para voltar, mande *voltar novidades*.`;
 }
 /* Quem anota também sabe que o outro é avisado: uma vez, na primeira anotação */
 function contaAoAutor(m) { const p = dom.parceiro(m); if (!p || !p.telefone || !p.novidades || p.silenciado) return ''; return rodar('INSERT OR IGNORE INTO avisos_enviados(chave) VALUES(?)', `novidadeautor:${m.id}`).changes ? `👥 ${p.nome} recebe um aviso do que você anota. Se for só seu, responda *particular* em até ${ESPERA} minutos.` : ''; }

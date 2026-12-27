@@ -130,6 +130,9 @@ CREATE TRIGGER v_saldos_d AFTER DELETE ON saldos BEGIN UPDATE casais SET versao=
 `ALTER TABLE membros ADD COLUMN novidades INTEGER NOT NULL DEFAULT 1;
 CREATE TABLE novidades (id INTEGER PRIMARY KEY, para_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, autor_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, lanc_id INTEGER NOT NULL REFERENCES lancamentos(id) ON DELETE CASCADE, criado TEXT NOT NULL);
 CREATE INDEX i_novidades ON novidades(para_id);`,
+/* 12: o sininho do painel */
+`CREATE TABLE notificacoes (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, chave TEXT NOT NULL, tipo TEXT NOT NULL, titulo TEXT NOT NULL DEFAULT '', texto TEXT NOT NULL DEFAULT '', tela TEXT NOT NULL DEFAULT 'inicio', icone TEXT NOT NULL DEFAULT 'sino', viva INTEGER NOT NULL DEFAULT 0, lida INTEGER NOT NULL DEFAULT 0, lanc_id INTEGER REFERENCES lancamentos(id) ON DELETE CASCADE, autor_id INTEGER REFERENCES membros(id) ON DELETE CASCADE, criado TEXT NOT NULL, UNIQUE(membro_id, chave));
+CREATE INDEX i_notif_lanc ON notificacoes(lanc_id);`,
 ];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {

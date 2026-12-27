@@ -9,6 +9,7 @@ const canais = require('./canais');
 const email = require('./email');
 const hb = require('./habito');
 const nov = require('./novidades');
+const sino = require('./sino');
 const cambio = require('./cambio');
 const ent = require('./entradas');
 const umaVez = (chave) => rodar('INSERT OR IGNORE INTO avisos_enviados(chave) VALUES(?)', chave).changes === 1;
@@ -38,7 +39,7 @@ function naVez(m, tipo, p, hora, largura) {
 const embaralhar = (xs) => { for (let i = xs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
 function rodada() {
   try { nov.rodada((m, t) => { canais.enfileirar(m, t, null, 1); rodar('INSERT INTO mensagens(casal_id,membro_id,telefone,canal,direcao,tipo,texto) VALUES(?,?,?,?,?,?,?)', m.casal_id, m.id, m.telefone, cfg('canal'), 'saida', 'novidade', t); }); } catch (e) { registrar('erro', 'avisos', `novidades: ${e.message}`); }
-  for (const l of todos('SELECT l.* FROM lembretes l WHERE enviado=0 AND quando<=?', agoraSql())) { rodar('UPDATE lembretes SET enviado=1 WHERE id=?', l.id); const c = dom.casal(l.casal_id); if (dom.acessoAtivo(c)) avisar(dom.membro(l.membro_id), `⏰ Lembrete: ${l.texto}`, null, 1); }
+  for (const l of todos('SELECT l.* FROM lembretes l WHERE enviado=0 AND quando<=?', agoraSql())) { rodar('UPDATE lembretes SET enviado=1 WHERE id=?', l.id); const c = dom.casal(l.casal_id); if (dom.acessoAtivo(c)) { const m = dom.membro(l.membro_id); avisar(m, `⏰ Lembrete: ${l.texto}`, null, 1); sino.por(m, { chave: `lembrete:${l.id}`, tipo: 'lembrete', titulo: 'Lembrete', texto: l.texto }); } }
   for (const { id } of embaralhar(todos("SELECT id FROM casais WHERE status='ativo'"))) { if (espalhar.ligado && canais.cheia()) break; try { doCasal(id); } catch (e) { registrar('erro', 'avisos', `casal ${id}: ${e.message}`); } }
 }
 function doCasal(id) {

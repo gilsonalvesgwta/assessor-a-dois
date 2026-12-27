@@ -88,7 +88,7 @@ function restaurar(m, linhas, remover = []) { transacao(() => { for (const id of
 /* Começar de novo. "lancamentos" mantém contas fixas, sonhos e ajustes; "tudo" deixa como no primeiro dia. */
 function zerar(casalId, tudo) {
   transacao(() => {
-    const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado']);
+    const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado', 'notificacoes']);
     rodar("UPDATE contas SET ativa=0 WHERE casal_id=? AND frequencia='unica'", casalId); rodar('DELETE FROM pendencias WHERE membro_id IN (SELECT id FROM membros WHERE casal_id=?)', casalId);
     rodar("DELETE FROM avisos_enviados WHERE chave LIKE ?", `semgasto:${casalId}:%`);
     if (!tudo) return; some(['contas', 'metas', 'dividas', 'saldos', 'jornada', 'lembretes', 'mensagens']);
@@ -98,8 +98,8 @@ function zerar(casalId, tudo) {
 const novoLote = () => token(9);
 /* Guarda para contar ao outro: quem anotou e o quê. Particular não entra */
 function contarAoPar(m, ids, origem) {
-  if (origem === 'demo') return; const p = parceiro(m); if (!p || !p.telefone || !p.novidades) return; const h = D.relogio.agora().toISOString().slice(0, 19).replace('T', ' ');
-  for (const id of ids) { const l = um('SELECT particular, parcela FROM lancamentos WHERE id=?', id); if (l && !l.particular && !(l.parcela > 1)) rodar('INSERT INTO novidades(para_id,autor_id,lanc_id,criado) VALUES(?,?,?,?)', p.id, m.id, id, h); }
+  if (origem === 'demo') return; const p = parceiro(m); if (!p) return; const zap = p.telefone && p.novidades; const h = D.relogio.agora().toISOString().slice(0, 19).replace('T', ' ');
+  for (const id of ids) { const l = um('SELECT particular, parcela FROM lancamentos WHERE id=?', id); if (!l || l.parcela > 1) continue; rodar("INSERT INTO notificacoes(casal_id,membro_id,chave,tipo,lanc_id,autor_id,criado) VALUES(?,?,?,'par',?,?,?)", m.casal_id, p.id, `l:${id}`, id, m.id, h); if (zap && !l.particular) rodar('INSERT INTO novidades(para_id,autor_id,lanc_id,criado) VALUES(?,?,?,?)', p.id, m.id, id, h); }
 }
 function lancar(m, itens, origem = 'texto', lote = novoLote()) {
   if (!itens.length) throw new Erro('Nada para lançar.');
