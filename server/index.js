@@ -17,8 +17,8 @@ function arquivo(res, rel) {
   if (/^\/?venda\/index\.html$/.test(rel)) return false; // tem lacunas: só sai pronta por /conhecer
   const f = path.normalize(path.join(PUB, rel)); if (!f.startsWith(PUB + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return false;
   const ext = f.split('.').pop(); let b = process.env.NODE_ENV === 'production' && memo.get(f);
-  if (!b) { b = fs.readFileSync(f); if (ext === 'html') { const { cfg } = require('./db'); b = Buffer.from(b.toString().replace(/__V__/g, VERSAO).replace(/__PRODUTO__/g, cfg('produto_nome').replace(/[<>&"]/g, ''))); } else memo.set(f, b); }
-  send(res, 200, b, { 'Content-Type': TIPOS[ext] || 'application/octet-stream', 'Cache-Control': ext === 'html' ? 'no-store' : 'public, max-age=31536000' }); return true;
+  if (!b) { b = fs.readFileSync(f); if (ext === 'html' || ext === 'webmanifest') { const { cfg } = require('./db'); b = Buffer.from(b.toString().replace(/__V__/g, VERSAO).replace(/__PRODUTO__/g, cfg('produto_nome').replace(/[<>&"]/g, ''))); } else memo.set(f, b); }
+  send(res, 200, b, { 'Content-Type': TIPOS[ext] || 'application/octet-stream', 'Cache-Control': ext === 'html' || ext === 'webmanifest' ? 'no-store' : 'public, max-age=31536000' }); return true;
 }
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('Permissions-Policy', 'geolocation=(), payment=()');
@@ -27,7 +27,7 @@ const server = http.createServer(async (req, res) => {
     const u = urlOf(req); if (u.pathname.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
     if (!['GET', 'HEAD'].includes(req.method) && u.pathname.startsWith('/api/') && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw new HttpError(403, 'Origem não permitida');
     const m = r.match(req.method, u.pathname); if (m) return await m.handler(req, res, m.params);
-    if (req.method === 'GET') { if (/^\/admin\/?$/.test(u.pathname)) return arquivo(res, 'admin/index.html'); const pub = u.pathname.replace(/^\/|\/$/g, ''); const doc = tm.porCaminho(pub); if (doc && pg.documento(res, doc, VERSAO)) return; if (pub === 'conhecer' && pg.venda(res, VERSAO)) return; if (doc) throw new HttpError(404, 'Este documento ainda não foi publicado.'); if (/\.[a-z0-9]+$/.test(u.pathname)) { if (arquivo(res, decodeURIComponent(u.pathname))) return; } else if (!u.pathname.startsWith('/api/') && !u.pathname.startsWith('/webhook/')) return arquivo(res, 'app/index.html'); }
+    if (req.method === 'GET') { if (/^\/admin\/?$/.test(u.pathname)) return arquivo(res, 'admin/index.html'); const pub = u.pathname.replace(/^\/|\/$/g, ''); const doc = tm.porCaminho(pub); if (doc && pg.documento(res, doc, VERSAO)) return; if (pub === 'conhecer' && pg.venda(res, VERSAO, false, u.searchParams)) return; if (doc) throw new HttpError(404, 'Este documento ainda não foi publicado.'); if (/\.[a-z0-9]+$/.test(u.pathname)) { if (arquivo(res, decodeURIComponent(u.pathname))) return; } else if (!u.pathname.startsWith('/api/') && !u.pathname.startsWith('/webhook/')) return arquivo(res, 'app/index.html'); }
     throw new HttpError(404, 'Não encontrado');
   } catch (e) {
     const st = e.status || (e instanceof dom.Erro ? 422 : e instanceof URIError ? 400 : 500); if (st === 500) registrar('erro', 'servidor', `${req.method} ${req.url.split('?')[0].replace(/\/webhook\/(\w+)\/.*/, '/webhook/$1').slice(0, 80)}: ${e.stack || e}`);
@@ -36,7 +36,7 @@ const server = http.createServer(async (req, res) => {
 });
 if (require.main === module) {
   const porta = +process.env.PORT || 3000; if (process.env.DEMO) require('./demo').semear();
-  server.listen(porta, () => { console.log(`Assessor a Dois na porta ${porta}`); require('./agendador').iniciar(); });
+  server.listen(porta, () => { console.log(`Dá e Sobra na porta ${porta}`); require('./agendador').iniciar(); });
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); });
 }
 module.exports = { server };

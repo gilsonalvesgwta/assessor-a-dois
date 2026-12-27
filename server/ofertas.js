@@ -1,0 +1,9 @@
+/* Primeira dobra da página de venda. A página é a mesma; muda a dor que abre a conversa. Cada uma tem link próprio: /conhecer?o=2 */
+const OFERTAS = { __proto__: null,
+  1: { nome: 'O dinheiro nunca sobra', titulo: 'Deus abençoa o trabalho de vocês. Então por que o dinheiro nunca sobra?', texto: 'O salário entra, os boletos levam e o mês fecha no zero. Contem os gastos pelo WhatsApp e vejam, os dois, para onde o dinheiro vai e quanto dá para guardar.', fim: 'O próximo salário pode ter outro destino.' },
+  2: { nome: 'Ganham bem e não veem', titulo: 'Vocês ganham bem. Então cadê o dinheiro?', texto: 'Ele não sumiu. Saiu aos poucos, no cartão, na parcela e no Pix de cada dia. Contem os gastos pelo WhatsApp e vejam, os dois, por onde ele escapa.', fim: 'Descubram para onde vai o próximo salário.' },
+  3: { nome: 'Briga por boleto', titulo: 'Deus não uniu vocês dois para brigar por boleto.', texto: 'Quando só um sabe da conta, o outro vira culpado. Contem os gastos pelo WhatsApp e olhem, os dois, para o mesmo número. A conversa muda de tom.', fim: 'O boleto fica do lado de fora do casamento.' },
+  4: { nome: 'Trabalham para os outros', titulo: 'Vocês trabalham o mês inteiro para enriquecer o banco.', texto: 'Juros, cartão e parcela recebem primeiro. A família fica com o resto, quando tem resto. Contem os gastos pelo WhatsApp e coloquem a casa de vocês na frente da fila.', fim: 'No próximo mês, a família recebe primeiro.' },
+  5: { nome: 'O que fica para os filhos', titulo: 'O que os filhos de vocês vão herdar: patrimônio ou boleto?', texto: 'Patrimônio começa com o que sobra no mês. Contem os gastos pelo WhatsApp, vejam quanto dá para guardar e deem um destino a esse dinheiro, os dois juntos.', fim: 'A herança dos filhos começa no próximo salário.' },
+};
+module.exports = { OFERTAS };

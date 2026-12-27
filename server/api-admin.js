@@ -10,7 +10,7 @@ const base = () => process.env.PUBLIC_URL || 'http://localhost:3000';
 module.exports = (r) => {
   const rota = (metodo, caminho, fn) => r[metodo](caminho, async (req, res, params) => {
     const t = parseCookies(req).admin; if (!t || !um('SELECT 1 FROM sessoes WHERE hash=? AND admin=1 AND expira>?', hash(t), agoraSql())) throw new HttpError(401, 'Entre de novo.');
-    const out = await fn({ params, corpo: metodo === 'get' ? {} : await json(req), res }); if (out !== undefined) send(res, 200, out);
+    const out = await fn({ params, corpo: metodo === 'get' ? {} : await json(req), req, res }); if (out !== undefined) send(res, 200, out);
   });
   r.post('/api/admin/entrar', async (req, res) => {
     rateLimit('adm:' + clientIp(req), 8, 600000); const b = await json(req); const e = process.env.ADMIN_EMAIL || ''; const s = process.env.ADMIN_PASSWORD || '';
@@ -37,7 +37,7 @@ module.exports = (r) => {
   rota('post', '/api/admin/casais/:id/zerar', ({ params, corpo }) => { if (corpo.confirmar !== 'ZERAR') throw new HttpError(422, 'Digite ZERAR para confirmar.'); if (!um('SELECT 1 FROM casais WHERE id=?', params.id)) throw new HttpError(404, 'Casal não encontrado.'); dom.zerar(+params.id, corpo.tudo === true); return { ok: true }; });
   rota('patch', '/api/admin/membros/:id', ({ params, corpo }) => { const t = canonico(corpo.telefone); if (!t) throw new HttpError(422, 'WhatsApp inválido.'); if (um('SELECT 1 FROM membros WHERE telefone=? AND id<>?', t, params.id)) throw new HttpError(422, 'Esse número já está em uso.'); rodar('UPDATE membros SET telefone=?, destino=NULL, canal=NULL WHERE id=?', t, params.id); rodar('DELETE FROM sessoes WHERE membro_id=?', params.id); return { ok: true }; });
 
-  rota('get', '/api/admin/config', () => { const v = {}; for (const k of Object.keys(PADRAO)) v[k] = cfg(k); const secretas = {}; for (const k of SECRETAS) secretas[k] = !!cfg(k); return { valores: v, secretas, enderecos: { greenn: `${base()}/webhook/greenn/${derivar('webhook-greenn')}`, meta: `${base()}/webhook/meta`, meta_verificacao: canais.tokenVerificacao() } }; });
+  rota('get', '/api/admin/config', () => { const v = {}; for (const k of Object.keys(PADRAO)) v[k] = cfg(k); const secretas = {}; for (const k of SECRETAS) secretas[k] = !!cfg(k); return { ofertas: Object.entries(require('./ofertas').OFERTAS).map(([id, o]) => ({ id, nome: o.nome, titulo: o.titulo })), valores: v, secretas, enderecos: { greenn: `${base()}/webhook/greenn/${derivar('webhook-greenn')}`, meta: `${base()}/webhook/meta`, meta_verificacao: canais.tokenVerificacao() } }; });
   rota('put', '/api/admin/config', ({ corpo }) => {
     for (const [k, v] of Object.entries(corpo)) { if (!(k in PADRAO) && !SECRETAS.has(k)) continue; if (SECRETAS.has(k) && v === '') continue; // vazio mantém a senha gravada
       if ((/_url$/.test(k) || k === 'link_checkout') && v && !/^https?:\/\//.test(v)) throw new HttpError(422, 'Os endereços precisam começar com https://'); if (k === 'canal' && !['evolution', 'meta'].includes(v)) continue; if (['whatsapp_numero', 'oferta_whatsapp', 'emp_whatsapp'].includes(k) && v && !canonico(v)) throw new HttpError(422, 'Número do WhatsApp inválido.'); gravarCfg(k, String(v).trim()); }
@@ -50,7 +50,7 @@ module.exports = (r) => {
   rota('post', '/api/admin/documentos/:tipo/publicar', ({ params, corpo }) => { const d = tm.publicar(params.tipo, { nota: corpo.nota, aceite: corpo.aceite === true }); return { versao: d.versao }; });
   rota('delete', '/api/admin/documentos/:tipo', ({ params }) => { tm.voltarModelo(params.tipo); return { ok: true }; });
   rota('get', '/api/admin/documentos/:tipo/pagina', ({ params, res }) => { if (!tm.DOCS[params.tipo]) throw new HttpError(404, 'Documento não encontrado.'); require('./paginas').documento(res, params.tipo, Date.now().toString(36), true); });
-  rota('get', '/api/admin/venda', ({ res }) => { require('./paginas').venda(res, Date.now().toString(36), true); });
+  rota('get', '/api/admin/venda', ({ req, res }) => { require('./paginas').venda(res, Date.now().toString(36), true, new URL(req.url, 'http://x').searchParams); });
   rota('get', '/api/admin/pedidos', () => ({ tipos: require('./conta').PEDIDOS, itens: todos("SELECT p.*, c.nome casal FROM pedidos p LEFT JOIN casais c ON c.id=p.casal_id ORDER BY CASE p.situacao WHEN 'novo' THEN 0 WHEN 'andamento' THEN 1 ELSE 2 END, p.id DESC LIMIT 300") }));
   rota('patch', '/api/admin/pedidos/:id', ({ params, corpo }) => { if (!['novo', 'andamento', 'resolvido'].includes(corpo.situacao)) throw new HttpError(422, 'Situação inválida.'); rodar('UPDATE pedidos SET situacao=? WHERE id=?', corpo.situacao, params.id); return { ok: true }; });
   const tentar = async (fn) => { try { return await fn(); } catch (e) { throw new HttpError(422, e.message); } };

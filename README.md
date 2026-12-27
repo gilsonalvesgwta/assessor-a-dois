@@ -1,4 +1,6 @@
-# Assessor a Dois
+# Dá e Sobra
+
+Antes chamado de Assessor a Dois; o repositório, a stack e o endereço continuam os mesmos.
 
 Assessor financeiro para casais no WhatsApp. O casal conta os gastos por texto, áudio ou foto; o sistema organiza, avisa, sugere e mostra tudo num painel.
 
