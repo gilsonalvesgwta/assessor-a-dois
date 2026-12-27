@@ -11,7 +11,7 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 
 - **Reunião semanal** guiada no WhatsApp (mande `reunião`) e no painel: olhar para trás, planejar, fechar com nota de paz.
 - **Limite da semana**: (renda − dízimo − contas fixas) ÷ semanas do mês − o que os sonhos pedem por semana. Contas fixas e parcelas não contam.
-- **Combinados do Casal**, 52 perguntas, situações difíceis, mural dos sonhos com foto, 100 depósitos, mapa de dívidas, Nosso Ano e 7 dias.
+- **Combinados do Casal**, 109 perguntas, situações difíceis, mural dos sonhos com foto, 100 depósitos, mapa de dívidas, Nosso Ano e 7 dias.
 - Textos em `server/conteudo.js`; contas em `server/metodo.js`.
 - Em **/admin → Produto e e-mail**: links da aula ao vivo, da consultoria e do material, e se o conteúdo de fé começa ligado para casais novos.
 
@@ -57,6 +57,16 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 - `server/novidades.js`: 3 minutos depois da última anotação, a outra pessoa recebe uma mensagem com tudo o que veio seguido. Entre uma e outra, no mínimo 15 minutos; em dia cheio, uma por hora. Entre 22h e 8h, espera a manhã.
 - Gasto particular nunca vira aviso. Corrigir ou desfazer antes de sair vale.
 - Cada pessoa escolhe: na hora, uma vez por dia ou não receber (`novidades`, `novidades uma vez por dia`, `parar novidades`, ou **Ajustes**). `parar avisos` também desliga.
+
+## Cartões, planejamento, Nós dois e documentos
+
+- `server/cartoes.js`: a compra entra no cartão pela forma de pagamento (`lancamentos.forma` igual ao nome do cartão). A fatura é identificada pelo mês em que vence; compra no dia do fechamento cai na próxima. Pagar a fatura não lança gasto. Faturas que venceram antes do cadastro do cartão não viram cobrança.
+- `server/planejar.js`: margem pelo mês e pelo saldo da conta, simulador de compra, próximos 12 meses, divisão e reserva. Tudo calculado, sem IA. O gasto do dia a dia é a média dos três últimos meses fechados.
+- `server/nos.js`: 109 cartas, encontro do mês (celebrar, conversar, decidir, acompanhar) e recados. Resposta às cartas não é gravada.
+- `server/conta.js`: pedidos com protocolo, convite por e-mail (o WhatsApp é confirmado por código) e revisão de extrato OFX/CSV.
+- `server/termos.js`: termos, privacidade, cancelamento e uso de IA. Editados em **/admin → Termos e documentos**. Só aparecem ao público depois de publicados; cada publicação é uma versão, com aceite registrado. São modelos: peça a revisão de um advogado.
+- `server/paginas.js` e `public/venda/`: página de venda em `/conhecer`, ligada em **/admin → Página de venda**. As telas são do próprio sistema com dados de exemplo.
+- Fontes: Host Grotesk e Newsreader (SIL Open Font License).
 
 ## Sininho do painel
 

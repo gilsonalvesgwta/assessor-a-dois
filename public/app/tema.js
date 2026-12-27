@@ -2,6 +2,6 @@
 (function () {
   var m = matchMedia('(prefers-color-scheme: dark)');
   window.lerTema = function () { try { return localStorage.getItem('tema') || 'auto'; } catch (e) { return 'auto'; } };
-  window.aplicarTema = function (t) { if (t) { try { localStorage.setItem('tema', t); } catch (e) {} } t = t || lerTema(); var esc = t === 'escuro' || (t === 'auto' && m.matches); document.documentElement.dataset.tema = esc ? 'escuro' : 'claro'; var c = document.querySelector('meta[name=theme-color]'); if (c) c.content = esc ? '#0B101A' : '#F4F5F8'; };
+  window.aplicarTema = function (t) { if (t) { try { localStorage.setItem('tema', t); } catch (e) {} } t = t || lerTema(); var esc = t === 'escuro' || (t === 'auto' && m.matches); document.documentElement.dataset.tema = esc ? 'escuro' : 'claro'; var c = document.querySelector('meta[name=theme-color]'); if (c) c.content = esc ? '#0A1B1A' : '#F5F3EC'; };
   aplicarTema(); m.addEventListener('change', function () { aplicarTema(); });
 })();

@@ -17,6 +17,9 @@ const cambio = require('./cambio');
 const { porExtenso } = require('./ajustes');
 const hb = require('./habito');
 const nov = require('./novidades');
+const kt = require('./cartoes');
+const pj = require('./planejar');
+const ns = require('./nos');
 const ent = require('./entradas');
 const ctt = require('./contatos');
 const sd = require('./saldos');
@@ -155,6 +158,15 @@ function executar(m, acoes, origem) {
       else if (a.tipo === 'saldo') { const x = sd.salvar(m, a); const r = sd.resumo(c.id); partes.push(`🏦 *${x.nome}*: ${f(x.valor)}${x.antes !== null && x.antes !== x.valor ? ` (antes ${f(x.antes)}, ${x.valor > x.antes ? 'subiu' : 'baixou'} ${f(Math.abs(x.valor - x.antes))})` : ''}. Guardei em *Relatório › O que vocês têm*${dom.parceiro(m) ? ', e os dois veem' : ''}.\nNão soma na renda do mês.${r.itens.length > 1 ? `\n\nAo todo: *${f(r.total)}*${r.dividas ? `. Descontando as dívidas, ${f(r.liquido)}` : ''}.` : ''}`); }
       else if (a.tipo === 'convidar') { if (dom.parceiro(m)) partes.push(textoConvite(m)); else { dom.guardarPendencia(m, 'convite', {}); const link = dom.linkConvite(c); partes.push(`${PERGUNTAS.dupla_numero.split('\n\n')[0]}${link ? `\n\nSe preferir convidar você mesmo, encaminhe este link:\n${link}` : `\n\nSe preferir, peça para a pessoa me mandar: *Entrar ${c.convite}*`}`); } }
       else if (a.tipo === 'simular') partes.push(simular(c, a));
+      else if (a.tipo === 'faturas') partes.push(kt.texto(m, a.nome));
+      else if (a.tipo === 'pagar_fatura') partes.push(kt.pagarTexto(m, a));
+      else if (a.tipo === 'criar_cartao') { const k = kt.salvar(m, a); partes.push(`💳 *${k.nome}* cadastrado: fecha dia ${k.fecha}, vence dia ${k.vence}${k.limite ? `, limite de ${f(k.limite)}` : ''}.\nAgora é só dizer o cartão ao anotar: _mercado 85 no ${k.nome}_. Para ver, mande *fatura*.`); }
+      else if (a.tipo === 'projecao') partes.push(pj.textoProjecao(m));
+      else if (a.tipo === 'reserva') partes.push(pj.textoReserva(m));
+      else if (a.tipo === 'divisao') partes.push(pj.textoDivisao(m));
+      else if (a.tipo === 'encontro') partes.push(ns.textoEncontro(m));
+      else if (a.tipo === 'carta') { const k = ns.sortear(c.id); partes.push(`🃏 *${k.tema}*\n\n_${k.texto}_\n\nCada um responde sem pressa. O que vocês conversarem fica entre vocês. Para outra, mande *carta*.`); }
+      else if (a.tipo === 'recado') { if (!a.texto) partes.push(dom.parceiro(m) ? `Escreva assim: _recado: obrigado por hoje_. Eu entrego para ${dom.parceiro(m).nome}.` : 'O recado precisa de alguém do outro lado. Mande *convidar*.'); else { const r = ns.mandar(m, a.texto); rodar("UPDATE mensagens SET texto='[recado]' WHERE id=(SELECT MAX(id) FROM mensagens WHERE membro_id=? AND direcao='entrada')", m.id); partes.push(`💛 Recado entregue para ${r.para}. Só vocês dois leem.`); } }
       else if (a.tipo === 'falta_nome') { dom.guardarPendencia(m, 'falta_nome', { valor: a.valor }); partes.push(`${f(a.valor)} de quê? Me diga só o que foi: _mercado_.`); }
       else if (a.tipo === 'falta_valor') { dom.guardarPendencia(m, 'falta_valor', { nome: a.nome, categoria: a.categoria }); partes.push(`Quanto foi *${a.nome}*? Me diga só o valor: _85_.`); }
       else if (a.tipo === 'nada_feito') { const k = acharNome(a.texto, dom.contexto(m).contas); partes.push(k ? `Certo, *${k.nome}* continua em aberto.` : 'Certo, não anotei nada.'); }
@@ -331,9 +343,14 @@ function responderPergunta(m, texto, lido, pend, origem) {
 }
 
 /* "Posso gastar 300 num tênis?" Mostra como fica, sem anotar */
+/* O que a compra faz com os próximos meses e com o sonho mais perto */
+function verDepois(c, a, f) {
+  const s = pj.simular(c.id, { valor: a.total || a.valor * (a.parcelas || 1), parcelas: a.parcelas || 1 }); if (s.falta_renda) return ''; const l = []; const futuro = s.meses.slice(1).find((x) => x.depois < 0) || (s.veredito !== 'cabe' && s.meses.slice(1).find((x) => x.sobra < 0));
+  if (futuro) l.push(futuro.depois < 0 ? `⚠️ Em ${futuro.nome} a parcela deixaria faltando ${f(-futuro.depois)}.` : `⚠️ Em ${futuro.nome}, com o gasto do dia a dia, a parcela aperta.`); if (s.veredito !== 'cabe' && s.esperar > 0) l.push(`Guardando o que sobra, dá para pagar à vista em ${s.esperar} ${s.esperar === 1 ? 'mês' : 'meses'}.`); if (s.sonho && s.valor >= 30000) l.push(`Esse valor é o que vocês guardam em ${s.sonho.meses} ${s.sonho.meses === 1 ? 'mês' : 'meses'} para *${s.sonho.nome}*.`); return l.length ? `\n\n${l.join('\n')}` : '';
+}
 function simular(c, a) {
   const r = an.mes(c.id); const f = (v) => fmt(v, c.moeda); const coisa = a.nome ? ` com ${a.nome.toLowerCase()}` : ''; if (!r.tem_renda) return `Ainda não anotei: entendi que vocês estão pensando em gastar ${f(a.valor)}${coisa}. Me diga quanto entra por mês e eu respondo se cabe.`;
-  const fica = r.livre - a.valor; const fim = `\n\nNão anotei nada. Quando comprar, me diga: _comprei_ e o valor.`; const parc = a.parcelas > 1 ? ` (a parcela deste mês)` : '';
+  const fica = r.livre - a.valor; const extra = verDepois(c, a, f); const fim = `${extra}\n\nNão anotei nada. Quando comprar, me diga: _comprei_ e o valor.`; const parc = a.parcelas > 1 ? ` (a parcela deste mês)` : '';
   if (fica < 0) return `Neste mês não cabe. Sobram ${f(Math.max(0, r.livre))} e ${f(a.valor)}${parc}${coisa} deixaria faltando ${f(-fica)}.${fim}`;
   return `Cabe. Sobram ${f(r.livre)}; depois de gastar ${f(a.valor)}${parc}${coisa} ficam *${f(fica)}*${r.dias > 1 ? `, ${f(Math.floor(fica / r.dias))} por dia até o fim do mês` : ''}.${fim}`;
 }
@@ -449,7 +466,7 @@ function iniciarReuniao(m) {
 function perguntaCurta(m, d) { const t = perguntaReuniao(m, d).replace(/^Agora, olhar para frente\.\n\n/, ''); const n = t.match(/\*[^*]+\*/g) || [t]; return ['projeto', 'cumprido'].includes(d.passo) ? t : d.passo === 'paz' ? n.pop() : n[0]; }
 /* "viagem" encontra o sonho "Viajar" */
 function acharSonho(t, ms) { const raiz = (w) => w.slice(0, 4).replace(/j$/, 'g'); const ps = t.split(/\s+/).filter((w) => w.length > 3).map(raiz); return acharNome(t, ms) || ms.find((y) => semAcento(y.nome).split(/\s+/).some((w) => w.length > 3 && ps.includes(raiz(w)))) || null; }
-const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao', 'ajustar', 'atualizar_conta', 'encerrar_conta', 'nao_e_gasto', 'saque', 'zerar', 'tirar_limite', 'apagar_sonho', 'apagar_combinado', 'conselho', 'planilha', 'interesse', 'sem_convites', 'saldo', 'editar_meta', 'editar', 'dia_ok', 'lembrete_diario', 'avisos', 'novidades']);
+const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao', 'ajustar', 'atualizar_conta', 'encerrar_conta', 'nao_e_gasto', 'saque', 'zerar', 'tirar_limite', 'apagar_sonho', 'apagar_combinado', 'conselho', 'planilha', 'interesse', 'sem_convites', 'saldo', 'editar_meta', 'editar', 'dia_ok', 'lembrete_diario', 'avisos', 'novidades', 'faturas', 'pagar_fatura', 'criar_cartao', 'projecao', 'reserva', 'divisao', 'encontro', 'carta', 'recado']);
 /* Lê a resposta do passo. Devolve null quando o que foi dito não responde à pergunta. */
 function respostaReuniao(m, d, texto, t, t0) {
   const c = dom.casal(m.casal_id); const aceita = t0 === 'sim' || /^(a |usa a |pode ser a )?sugestao$|^(pode ser|essa|esse|isso|fechado)$/.test(t); const palavras = t.split(/\s+/).length;
@@ -553,6 +570,9 @@ const AJUDA = () => `Me conte do seu jeito, por texto, áudio ou foto:
 
 *Perguntar:* quanto podemos gastar? · resumo da semana · quanto entrou em agosto? · compara agosto com este mês · contas · metas · parcelas · quem pagou · *conselho* · dicas · *planilha*
 *Limite da semana:* _limite da semana 500_
+*Cartão:* _cartão Nubank fecha dia 3 vence dia 10_ · *fatura* · _paguei a fatura_
+*Olhar para frente:* _posso comprar uma geladeira de 3600 em 6x?_ · *próximos meses* · *reserva* · *como dividir*
+*Nós dois:* *carta* · *encontro do mês* · _recado: obrigado por hoje_
 *Para os dois:* reunião · pergunta da semana · nota de paz 8 · combinados · nosso ano · 7 dias · convidar
 *Ver na tela:* mande *painel* e eu envio o link
 *Dúvida:* pergunte, como em _posso mandar a fatura do cartão?_

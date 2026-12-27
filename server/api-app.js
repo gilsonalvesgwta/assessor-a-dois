@@ -2,7 +2,7 @@ const { um, todos, rodar, cfg, agoraSql } = require('./db');
 const { HttpError, json, send, parseCookies, clientIp, rateLimit, urlOf } = require('./http');
 const { token, hash, numerico } = require('./cripto');
 const { canonico, bonito } = require('./telefone');
-const D = require('./datas'); const sino = require('./sino'); const dom = require('./dominio'); const an = require('./analise'); const as = require('./assessor'); const canais = require('./canais'); const mt = require('./metodo'); const cs = require('./conselho'); const ct = require('./conteudo'); const ent = require('./entradas'); const ctt = require('./contatos'); const sd = require('./saldos'); const duv = require('./duvidas');
+const D = require('./datas'); const sino = require('./sino'); const kt = require('./cartoes'); const pj = require('./planejar'); const ns = require('./nos'); const tm = require('./termos'); const cta = require('./conta'); const dom = require('./dominio'); const an = require('./analise'); const as = require('./assessor'); const canais = require('./canais'); const mt = require('./metodo'); const cs = require('./conselho'); const ct = require('./conteudo'); const ent = require('./entradas'); const ctt = require('./contatos'); const sd = require('./saldos'); const duv = require('./duvidas');
 
 const cookie = (v, dias) => `sessao=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${dias * 86400}${(process.env.PUBLIC_URL || '').startsWith('https') ? '; Secure' : ''}`;
 function abrirSessao(res, m) { const t = token(); rodar('INSERT INTO sessoes(hash,membro_id,expira) VALUES(?,?,?)', hash(t), m.id, agoraSql(60 * 86400)); res.setHeader('Set-Cookie', cookie(t, 60)); }
@@ -23,9 +23,9 @@ module.exports = (r) => {
   r.post('/api/entrar/codigo', async (req, res) => { const { telefone } = await json(req); const tel = canonico(telefone); if (!tel) throw new HttpError(422, 'Confira o número, com DDD.'); rateLimit('c:' + clientIp(req), 10, 600000); rateLimit('ct:' + tel, 3, 600000); const m = um('SELECT * FROM membros WHERE telefone=?', tel); if (m) { const cod = numerico(); dom.criarAcesso(m, 'codigo', 600, cod); canais.enfileirar(m, `Seu código para entrar no painel: *${cod}*\nVale por 10 minutos. Não passe para ninguém.`); } send(res, 200, { ok: true }); });
   r.post('/api/entrar/confirmar', async (req, res) => { const { telefone, codigo } = await json(req); rateLimit('v:' + clientIp(req), 20, 600000); const m = um('SELECT * FROM membros WHERE telefone=?', canonico(telefone) || ''); const a = m && um("SELECT * FROM acessos WHERE membro_id=? AND tipo='codigo' AND expira>?", m.id, agoraSql()); if (!a || a.tentativas >= 5) throw new HttpError(422, 'Código vencido. Peça outro.'); if (a.hash !== hash(`${m.id}:${String(codigo).trim()}`)) { rodar('UPDATE acessos SET tentativas=tentativas+1 WHERE hash=?', a.hash); throw new HttpError(422, 'Código incorreto.'); } rodar('DELETE FROM acessos WHERE hash=?', a.hash); abrirSessao(res, m); send(res, 200, { ok: true }); });
   r.post('/api/sair', async (req, res) => { const t = parseCookies(req).sessao; if (t) rodar('DELETE FROM sessoes WHERE hash=?', hash(t)); res.setHeader('Set-Cookie', cookie('', 0)); send(res, 200, { ok: true }); });
-  r.get('/api/publico', (req, res) => { const n = canonico(cfg('whatsapp_numero')); send(res, 200, { produto: cfg('produto_nome'), assistente: cfg('assistente_nome'), whatsapp: n ? `https://wa.me/${n}?text=painel` : null, link_venda: cfg('link_venda') || null }); });
+  r.get('/api/publico', (req, res) => { const n = canonico(cfg('whatsapp_numero')); send(res, 200, { documentos: tm.noAr(), conhecer: cfg('pagina_venda') === '1' ? '/conhecer' : null, produto: cfg('produto_nome'), assistente: cfg('assistente_nome'), whatsapp: n ? `https://wa.me/${n}?text=painel` : null, link_venda: cfg('link_venda') || null }); });
 
-  rota('get', '/api/eu', ({ m, c }) => ({ eu: { id: m.id, novidades: m.silenciado ? 0 : m.novidades, nome: m.nome, lugar: m.lugar, telefone: bonito(m.telefone), email: m.email }, casal: { nome: c.nome, moeda: c.moeda, fuso: c.fuso, divisao: c.divisao, guardar: c.guardar, dizimo: c.dizimo, fe: !!c.fe, reuniao_dia: c.reuniao_dia, reuniao_hora: c.reuniao_hora, formas: c.formas, avisos: c.avisos, acesso_ate: c.acesso_ate, ativo: dom.acessoAtivo(c) }, pessoas: dom.membros(c.id).map((p) => ({ id: p.id, nome: p.nome, lugar: p.lugar })), convite: dom.parceiro(m) ? null : { link: dom.linkConvite(c), codigo: c.convite }, categorias: dom.categorias(c.id), hoje: D.hoje(c.fuso), tem_renda: !!um("SELECT 1 FROM contas WHERE casal_id=? AND ativa=1 AND tipo='receita' AND membro_id=?", c.id, m.id), primeiro_mes: (um('SELECT MIN(data) d FROM lancamentos WHERE casal_id=?', c.id).d || D.hoje(c.fuso)).slice(0, 7), convites: mt.convites(), produto: cfg('produto_nome'), assistente: cfg('assistente_nome'), suporte: cfg('suporte') || null, link_venda: cfg('link_venda') || null }));
+  rota('get', '/api/eu', ({ m, c }) => ({ aceitar: tm.faltaAceitar(m), documentos: tm.noAr(), convite_email: require('./email').pronto(), cartoes: kt.lista(c.id).map((k) => k.nome), recados: um('SELECT COUNT(*) n FROM recados WHERE para_id=? AND lido=0', m.id).n, eu: { id: m.id, novidades: m.silenciado ? 0 : m.novidades, nome: m.nome, lugar: m.lugar, telefone: bonito(m.telefone), email: m.email }, casal: { nome: c.nome, moeda: c.moeda, fuso: c.fuso, divisao: c.divisao, guardar: c.guardar, dizimo: c.dizimo, fe: !!c.fe, reuniao_dia: c.reuniao_dia, reuniao_hora: c.reuniao_hora, formas: c.formas, avisos: c.avisos, acesso_ate: c.acesso_ate, ativo: dom.acessoAtivo(c) }, pessoas: dom.membros(c.id).map((p) => ({ id: p.id, nome: p.nome, lugar: p.lugar })), convite: dom.parceiro(m) ? null : { link: dom.linkConvite(c), codigo: c.convite }, categorias: dom.categorias(c.id), hoje: D.hoje(c.fuso), tem_renda: !!um("SELECT 1 FROM contas WHERE casal_id=? AND ativa=1 AND tipo='receita' AND membro_id=?", c.id, m.id), primeiro_mes: (um('SELECT MIN(data) d FROM lancamentos WHERE casal_id=?', c.id).d || D.hoje(c.fuso)).slice(0, 7), convites: mt.convites(), produto: cfg('produto_nome'), assistente: cfg('assistente_nome'), suporte: cfg('suporte') || null, link_venda: cfg('link_venda') || null }));
   rota('get', '/api/versao', ({ m, c }) => ({ dados: `${c.versao}|${D.hoje(c.fuso)}`, conversa: um('SELECT COALESCE(MAX(id),0) n FROM mensagens WHERE membro_id=?', m.id).n, avisos: sino.novas(m) }));
   rota('get', '/api/sino', ({ m }) => ({ itens: sino.lista(m) }));
   rota('post', '/api/sino/lidas', ({ m, corpo }) => { if (!Number.isInteger(corpo.ate)) throw new HttpError(422, 'Aviso inválido.'); return { lidas: sino.lidas(m, corpo.ate) }; });
@@ -58,6 +58,45 @@ module.exports = (r) => {
   rota('post', '/api/saldos', ({ m, corpo }) => sd.salvar(m, { nome: limpo(corpo.nome, 40), valor: corpo.valor, tipo: corpo.tipo }));
   rota('patch', '/api/saldos/:id', ({ m, params, corpo }) => sd.salvar(m, { id: +params.id, nome: limpo(corpo.nome, 40), valor: corpo.valor, tipo: corpo.tipo }));
   rota('delete', '/api/saldos/:id', ({ c, params }) => { rodar('DELETE FROM saldos WHERE id=? AND casal_id=?', +params.id, c.id); return { ok: true }; });
+  // cartões e faturas
+  const oMes = (v) => { if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(v || '')) throw new HttpError(422, 'Mês inválido.'); return v; };
+  const cartao = (c) => ({ nome: c.nome, limite: c.limite ?? null, fecha: c.fecha, vence: c.vence, membro_id: c.membro_id || null });
+  rota('get', '/api/cartoes', ({ m }) => kt.resumo(m));
+  rota('get', '/api/cartoes/:id/fatura', ({ m, params, url }) => { const x = url.searchParams.get('mes'); return kt.ver(m, +params.id, x ? oMes(x) : null); });
+  rota('post', '/api/cartoes', ({ m, corpo }) => kt.salvar(m, cartao(corpo)));
+  rota('patch', '/api/cartoes/:id', ({ m, params, corpo }) => { kt.ver(m, +params.id); return kt.salvar(m, { id: +params.id, ...cartao(corpo) }); });
+  rota('delete', '/api/cartoes/:id', ({ m, params }) => { kt.apagar(m, +params.id); return { ok: true }; });
+  rota('post', '/api/cartoes/:id/pagar', ({ m, params, corpo }) => { const r = kt.pagar(m, +params.id, corpo.mes, Number.isInteger(corpo.valor) && corpo.valor > 0 ? corpo.valor : null); return { valor: r.valor }; });
+  rota('post', '/api/cartoes/:id/desmarcar', ({ m, params, corpo }) => { kt.desmarcar(m, +params.id, oMes(corpo.mes)); return { ok: true }; });
+  rota('post', '/api/cartoes/:id/compras', ({ m, params, corpo }) => { kt.definir(m, +corpo.lancamento, +params.id); return { ok: true }; });
+  // olhar para frente
+  rota('get', '/api/planejar', ({ c }) => ({ margem: pj.margem(c.id), projecao: pj.projecao(c.id, 12), reserva: pj.reserva(c.id), divisao: pj.divisao(c.id) }));
+  rota('get', '/api/simular', ({ c, url }) => { const q = (k) => url.searchParams.get(k); return pj.simular(c.id, { nome: limpo(q('nome'), 60), valor: +q('valor'), parcelas: +q('parcelas') || 1, entrada: +q('entrada') || 0 }); });
+  rota('get', '/api/dividir', ({ c, url }) => { const q = (k) => url.searchParams.get(k); return pj.divisao(c.id, { rendas: q('a') !== null ? [+q('a'), +q('b')] : null, despesas: q('total') !== null ? +q('total') : null }); });
+  rota('post', '/api/reserva', ({ m, corpo }) => pj.criarReserva(m, { valor: corpo.valor, prazo: corpo.prazo || null, separar: corpo.separar === true }));
+  // nós dois
+  rota('get', '/api/cartas', ({ c }) => ns.cartas(c.id));
+  rota('put', '/api/cartas/:n', ({ c, params, corpo }) => { ns.marcar(c.id, +params.n, corpo.vista === true); return { ok: true }; });
+  rota('get', '/api/encontro', ({ c, url }) => { const x = url.searchParams.get('mes'); return ns.encontro(c.id, x ? oMes(x) : null); });
+  rota('put', '/api/encontro', ({ c, corpo }) => { ns.salvarEncontro(c.id, corpo.mes, { celebrar: corpo.celebrar, feito: corpo.feito === true }); return { ok: true }; });
+  rota('post', '/api/decisoes', ({ c, corpo }) => { ns.decidir(c.id, corpo.mes, corpo.texto); return { ok: true }; });
+  rota('patch', '/api/decisoes/:id', ({ c, params, corpo }) => { ns.decisao(c.id, +params.id, { feita: corpo.feita }); return { ok: true }; });
+  rota('delete', '/api/decisoes/:id', ({ c, params }) => { ns.decisao(c.id, +params.id, { apagar: true }); return { ok: true }; });
+  rota('get', '/api/recados', ({ m }) => ns.recados(m));
+  rota('post', '/api/recados', ({ m, corpo }) => ({ id: ns.mandar(m, corpo.texto, corpo.tipo).id }));
+  rota('post', '/api/recados/lidos', ({ m }) => ({ lidos: ns.lidos(m) }));
+  rota('delete', '/api/recados/:id', ({ m, params }) => { ns.apagarRecado(m, +params.id); return { ok: true }; });
+  // extrato com revisão
+  rota('post', '/api/extrato/ler', ({ m, corpo }) => { const b = Buffer.from(String(corpo.arquivo || ''), 'base64'); if (!b.length || b.length > 6 * 1024 * 1024) throw new HttpError(413, 'O arquivo pode ter até 6 MB.'); return cta.lerExtrato(m, b, limpo(corpo.nome, 120)); }, { limite: 9 * 1024 * 1024 });
+  rota('post', '/api/extrato', ({ m, corpo }) => cta.gravarExtrato(m, corpo.itens, corpo.forma ? limpo(corpo.forma, 40) : null), { limite: 2 * 1024 * 1024 });
+  // assinatura, pedidos e documentos
+  rota('get', '/api/assinatura', ({ c }) => ({ ativo: dom.acessoAtivo(c), ate: c.acesso_ate, origem: c.origem, plano: cfg('plano_nome'), pedidos: cta.pedidos(c.id), tipos: cta.PEDIDOS, documentos: tm.noAr(), atendimento: { email: cfg('emp_email') || null, whatsapp: canonico(cfg('emp_whatsapp')) || null } }));
+  rota('post', '/api/pedidos', ({ m, corpo }) => cta.pedir(m, corpo.tipo, corpo.motivo), { livre: true });
+  rota('post', '/api/aceitar', ({ m }) => { tm.aceitar(m); return { ok: true }; }, { livre: true });
+  rota('post', '/api/convidar/email', ({ m, corpo }) => { rateLimit('conv:' + m.casal_id, 6, 3600000); return cta.convidar(m, corpo.email); });
+  r.get('/api/convite/:t', (req, res, p) => { rateLimit('cv:' + clientIp(req), 40, 600000); send(res, 200, { ...cta.verConvite(p.t), produto: cfg('produto_nome'), documentos: tm.noAr() }); });
+  r.post('/api/convite/:t/codigo', async (req, res, p) => { rateLimit('cvc:' + clientIp(req), 8, 600000); const b = await json(req); const doc = tm.noAr().length; if (doc && b.aceito !== true) throw new HttpError(422, 'Para entrar, é preciso aceitar os termos.'); rateLimit('cvt:' + (canonico(b.telefone) || ''), 3, 600000); send(res, 200, cta.iniciarConvite(p.t, b.nome, b.telefone)); });
+  r.post('/api/convite/:t/entrar', async (req, res, p) => { rateLimit('cve:' + clientIp(req), 20, 600000); const b = await json(req); const m = cta.concluirConvite(p.t, b.codigo); if (tm.noAr().length) tm.aceitar(m); abrirSessao(res, m); send(res, 200, { ok: true }); });
   rota('get', '/api/ajuda', () => ({ itens: duv.lista() }));
   rota('post', '/api/convidar', async ({ m, corpo }) => { const x = ctt.lerTelefone(String(corpo.telefone || '')); if (!x || !x.tel) throw new HttpError(422, x ? x.erro : 'Informe o número com DDD.'); if (cfg('canal') === 'meta') throw new HttpError(422, 'Neste canal, envie o link do convite.'); const r = await ctt.chamar(m, x.tel, null); if (!r.ok) throw new HttpError(422, semMarca(r.texto)); return { texto: semMarca(r.texto) }; });
   // contas fixas

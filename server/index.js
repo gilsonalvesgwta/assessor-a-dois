@@ -11,9 +11,10 @@ r.get('/webhook/meta', (req, res) => { const q = urlOf(req).searchParams; if (q.
 r.post('/webhook/meta', async (req, res) => { const { raw, corpo } = await jsonComBruto(req, 3 * 1024 * 1024); if (!canais.assinaturaMeta(raw, req.headers['x-hub-signature-256'])) throw new HttpError(403, 'Assinatura inválida'); send(res, 200, { ok: true }); canais.tratar(canais.lerMeta(corpo)); });
 r.post('/webhook/greenn/:segredo', async (req, res, p) => { rateLimit('g:' + clientIp(req), 300, 60000); if (!igual(p.segredo, derivar('webhook-greenn'))) throw new HttpError(403, 'Negado'); const { corpo } = await jsonComBruto(req); send(res, 200, require('./greenn').tratar(corpo)); });
 
-const PUB = path.join(__dirname, '..', 'public'); const TIPOS = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
-const memo = new Map(); const VERSAO = Date.now().toString(36);
+const PUB = path.join(__dirname, '..', 'public'); const TIPOS = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webp: 'image/webp', jpg: 'image/jpeg', webmanifest: 'application/manifest+json' };
+const pg = require('./paginas'); const tm = require('./termos'); const memo = new Map(); const VERSAO = Date.now().toString(36);
 function arquivo(res, rel) {
+  if (/^\/?venda\/index\.html$/.test(rel)) return false; // tem lacunas: só sai pronta por /conhecer
   const f = path.normalize(path.join(PUB, rel)); if (!f.startsWith(PUB + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return false;
   const ext = f.split('.').pop(); let b = process.env.NODE_ENV === 'production' && memo.get(f);
   if (!b) { b = fs.readFileSync(f); if (ext === 'html') { const { cfg } = require('./db'); b = Buffer.from(b.toString().replace(/__V__/g, VERSAO).replace(/__PRODUTO__/g, cfg('produto_nome').replace(/[<>&"]/g, ''))); } else memo.set(f, b); }
@@ -26,7 +27,7 @@ const server = http.createServer(async (req, res) => {
     const u = urlOf(req); if (u.pathname.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
     if (!['GET', 'HEAD'].includes(req.method) && u.pathname.startsWith('/api/') && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw new HttpError(403, 'Origem não permitida');
     const m = r.match(req.method, u.pathname); if (m) return await m.handler(req, res, m.params);
-    if (req.method === 'GET') { if (/^\/admin\/?$/.test(u.pathname)) return arquivo(res, 'admin/index.html'); if (/\.[a-z0-9]+$/.test(u.pathname)) { if (arquivo(res, decodeURIComponent(u.pathname))) return; } else if (!u.pathname.startsWith('/api/') && !u.pathname.startsWith('/webhook/')) return arquivo(res, 'app/index.html'); }
+    if (req.method === 'GET') { if (/^\/admin\/?$/.test(u.pathname)) return arquivo(res, 'admin/index.html'); const pub = u.pathname.replace(/^\/|\/$/g, ''); const doc = tm.porCaminho(pub); if (doc && pg.documento(res, doc, VERSAO)) return; if (pub === 'conhecer' && pg.venda(res, VERSAO)) return; if (doc) throw new HttpError(404, 'Este documento ainda não foi publicado.'); if (/\.[a-z0-9]+$/.test(u.pathname)) { if (arquivo(res, decodeURIComponent(u.pathname))) return; } else if (!u.pathname.startsWith('/api/') && !u.pathname.startsWith('/webhook/')) return arquivo(res, 'app/index.html'); }
     throw new HttpError(404, 'Não encontrado');
   } catch (e) {
     const st = e.status || (e instanceof dom.Erro ? 422 : e instanceof URIError ? 400 : 500); if (st === 500) registrar('erro', 'servidor', `${req.method} ${req.url.split('?')[0].replace(/\/webhook\/(\w+)\/.*/, '/webhook/$1').slice(0, 80)}: ${e.stack || e}`);

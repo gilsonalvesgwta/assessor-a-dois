@@ -95,6 +95,8 @@ Regras:
 - Resgate de investimento, estorno e transferência entre contas próprias não são renda: use conversar e diga que não somou.
 - Quer parar de receber mensagens ou avisos, ou receber menos: use conversar e ensine a responder *parar avisos*, *uma vez por semana* ou *voltar avisos*.
 - Quer ou não quer saber quando o par anota algo: use conversar e ensine *novidades*, *novidades uma vez por dia* ou *parar novidades*.
+- Trocar de carro, viajar, comprar algo grande ou parcelar: se houver valor, use simular. Se não houver, use conversar e peça o valor e as parcelas, como em _posso comprar uma geladeira de 3600 em 6x?_.
+- Fatura do cartão, próximos meses, reserva, divisão das despesas, encontro do mês, cartas para conversar e recado para o par: use conversar e ensine a mandar *fatura*, *próximos meses*, *reserva*, *como dividir*, *encontro do mês*, *carta* ou *recado: mensagem*.
 - painel: qualquer pedido de link, acesso, login ou para ver o sistema, o site ou os gráficos. guardar: valor e nome da meta. limite: categoria e valor.
 - conselho: pedem relatório da semana, feedback, conselho ou "como estamos indo". planilha: querem a planilha ou o Excel.
 - lembrete: nome é o texto, data e hora (HH:MM, padrão 09:00).
@@ -172,7 +174,7 @@ function converter(acoes, ctx) {
 }
 /* As últimas falas dão contexto ("foi ontem", "o outro também") */
 function historico(ctx) {
-  if (!ctx.membro.id) return []; const xs = todos("SELECT direcao, texto FROM mensagens WHERE membro_id=? AND tipo<>'aviso' AND criado>=datetime('now','-12 hours') ORDER BY id DESC LIMIT 11", ctx.membro.id).slice(1).reverse();
+  if (!ctx.membro.id) return []; const xs = todos("SELECT direcao, texto FROM mensagens WHERE membro_id=? AND tipo NOT IN ('aviso','novidade','recado') AND criado>=datetime('now','-12 hours') ORDER BY id DESC LIMIT 11", ctx.membro.id).slice(1).reverse();
   return xs.length ? [{ role: 'system', content: `Conversa recente, pelo WhatsApp e pelo painel, só para contexto. O que o assistente confirmou JÁ foi registrado, não repita:\n${xs.map((x) => `${x.direcao === 'entrada' ? 'Pessoa' : 'Assistente'}: ${String(x.texto).slice(0, 300)}`).join('\n')}` }] : [];
 }
 async function entender(texto, ctx, extra = '') {

@@ -7,6 +7,7 @@ const dom = require('./dominio');
 const an = require('./analise');
 const mt = require('./metodo');
 const hb = require('./habito');
+const ct = require('./cartoes');
 const agora = () => D.relogio.agora().toISOString().slice(0, 19).replace('T', ' ');
 const DIAS = 60;
 
@@ -24,6 +25,8 @@ function vivas(m, c) {
     if (o.paga) continue; const n = D.diferenca(hoje, o.data); if (n > 0 && n > Math.max(1, o.avisar || 0)) continue;
     const q = n < 0 ? 'atrasada' : n === 0 ? 'hoje' : 'antes'; xs.push({ chave: `conta:${o.conta_id}:${o.data}:${q}`, tipo: 'conta', titulo: n < 0 ? `${o.nome} venceu dia ${D.curta(o.data)}` : n === 0 ? `${o.nome} vence hoje` : n === 1 ? `${o.nome} vence amanhã` : `${o.nome} vence em ${n} dias`, texto: n < 0 ? `${f(o.valor)}. Já pagou? Toque para marcar.` : f(o.valor), tela: 'contas', icone: 'calendario' });
   }
+  for (const x of ct.emAberto(c.id)) { const n = D.diferenca(hoje, x.vence); if (x.situacao === 'aberta' || n > 5) continue; const q = n < 0 ? 'atrasada' : n === 0 ? 'hoje' : 'antes'; xs.push({ chave: `fatura:${x.cartao.id}:${x.mes}:${q}`, tipo: 'conta', titulo: `Fatura do ${x.cartao.nome} ${n < 0 ? `venceu dia ${D.curta(x.vence)}` : n === 0 ? 'vence hoje' : `vence dia ${D.curta(x.vence)}`}`, texto: n < 0 ? `${f(x.total)}. Já pagou? Toque para marcar.` : f(x.total), tela: 'cartoes', icone: 'divida' }); }
+  if (+hoje.slice(8) <= 10) { const me = D.somarMeses(hoje.slice(0, 7), -1); if (um('SELECT 1 FROM lancamentos WHERE casal_id=? AND data LIKE ? LIMIT 1', c.id, me + '%') && !um('SELECT 1 FROM encontros WHERE casal_id=? AND mes=? AND feito IS NOT NULL', c.id, me)) xs.push({ chave: `encontro:${me}`, tipo: 'reuniao', titulo: `Hora do encontro de ${D.nomeMes(me)}`, texto: 'Celebrar, conversar e decidir juntos o próximo mês.', tela: 'nos', icone: 'coracao' }); }
   for (const l of r.limites) if (l.pct >= 80) xs.push({ chave: `lim:${l.id}:${r.mes}:${l.pct >= 100 ? 100 : 80}`, tipo: 'limite', titulo: l.gasto > l.limite ? `${l.nome} passou do limite` : `${l.nome} já usou ${l.pct}% do limite`, texto: `${f(l.gasto)} de ${f(l.limite)} em ${r.nome}.`, tela: 'relatorio', icone: l.icone });
   const s = mt.semana(c.id, D.segundaDaSemana(hoje)); if (s.limite && s.pct >= 80) xs.push({ chave: `limsem:${s.semana}:${s.pct >= 100 ? 100 : 80}`, tipo: 'limite', titulo: s.variaveis > s.limite ? 'A semana passou do limite' : `A semana já usou ${s.pct}% do limite`, texto: `${f(s.variaveis)} de ${f(s.limite)}.`, tela: 'reuniao', icone: 'reuniao' });
   if (D.diaSemana(hoje) === c.reuniao_dia && !mt.semana(c.id, mt.semanas(hoje).tras).feita) xs.push({ chave: `reuniao:${hoje}`, tipo: 'reuniao', titulo: 'Hoje é dia da reunião de vocês', texto: `Marcada para as ${c.reuniao_hora}h. Leva uns 20 minutos.`, tela: 'reuniao', icone: 'reuniao' });

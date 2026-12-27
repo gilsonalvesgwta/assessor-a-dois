@@ -133,6 +133,25 @@ CREATE INDEX i_novidades ON novidades(para_id);`,
 /* 12: o sininho do painel */
 `CREATE TABLE notificacoes (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, chave TEXT NOT NULL, tipo TEXT NOT NULL, titulo TEXT NOT NULL DEFAULT '', texto TEXT NOT NULL DEFAULT '', tela TEXT NOT NULL DEFAULT 'inicio', icone TEXT NOT NULL DEFAULT 'sino', viva INTEGER NOT NULL DEFAULT 0, lida INTEGER NOT NULL DEFAULT 0, lanc_id INTEGER REFERENCES lancamentos(id) ON DELETE CASCADE, autor_id INTEGER REFERENCES membros(id) ON DELETE CASCADE, criado TEXT NOT NULL, UNIQUE(membro_id, chave));
 CREATE INDEX i_notif_lanc ON notificacoes(lanc_id);`,
+/* 13: cartões e faturas, reserva, área do casal, documentos legais com aceite, pedidos e convite por e-mail */
+`ALTER TABLE metas ADD COLUMN reserva INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE cartoes (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL, nome TEXT NOT NULL, limite INTEGER, fecha INTEGER NOT NULL, vence INTEGER NOT NULL, desde TEXT NOT NULL, ativo INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX i_cartoes ON cartoes(casal_id, ativo);
+CREATE TABLE faturas (casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, mes TEXT NOT NULL, valor INTEGER NOT NULL, pago_em TEXT NOT NULL, membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL, PRIMARY KEY(cartao_id, mes));
+CREATE TABLE cartas (casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, n INTEGER NOT NULL, em TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(casal_id, n));
+CREATE TABLE encontros (casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, mes TEXT NOT NULL, celebrar TEXT, feito TEXT, PRIMARY KEY(casal_id, mes));
+CREATE TABLE decisoes (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, mes TEXT NOT NULL, texto TEXT NOT NULL, feita INTEGER);
+CREATE INDEX i_decisoes ON decisoes(casal_id, mes);
+CREATE TABLE recados (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, de_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, para_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, tipo TEXT NOT NULL, texto TEXT NOT NULL, lido INTEGER NOT NULL DEFAULT 0, zap INTEGER NOT NULL DEFAULT 0, criado TEXT NOT NULL);
+CREATE INDEX i_recados ON recados(casal_id, id);
+CREATE TABLE documentos (id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, versao INTEGER NOT NULL, texto TEXT NOT NULL, nota TEXT, aceite INTEGER NOT NULL DEFAULT 1, publicado TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(tipo, versao));
+CREATE TABLE rascunhos (tipo TEXT PRIMARY KEY, texto TEXT NOT NULL, salvo TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE aceites (membro_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, tipo TEXT NOT NULL, versao INTEGER NOT NULL, em TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(membro_id, tipo, versao));
+CREATE TABLE pedidos (id INTEGER PRIMARY KEY, protocolo TEXT NOT NULL UNIQUE, casal_id INTEGER REFERENCES casais(id) ON DELETE SET NULL, nome TEXT NOT NULL, contato TEXT, tipo TEXT NOT NULL, motivo TEXT, situacao TEXT NOT NULL DEFAULT 'novo', criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE convites_email (hash TEXT PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, de_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, email TEXT NOT NULL, nome TEXT, telefone TEXT, codigo TEXT, tentativas INTEGER NOT NULL DEFAULT 0, codigo_ate TEXT, expira TEXT NOT NULL);
+` + ['cartoes', 'faturas', 'cartas', 'encontros', 'decisoes', 'recados'].map((t) => `CREATE TRIGGER v_${t}_i AFTER INSERT ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
+CREATE TRIGGER v_${t}_u AFTER UPDATE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
+CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`).join('\n'),
 ];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {
@@ -157,6 +176,8 @@ const PADRAO = {
   canal: 'evolution', evolution_url: '', evolution_instancia: 'assessor-a-dois', meta_phone_id: '', meta_versao: 'v24.0', meta_modelo: 'aviso_assessor', meta_idioma: 'pt_BR',
   ia_url: 'https://api.openai.com/v1', ia_modelo: 'gpt-5.6-luna', ia_audio: 'gpt-transcribe', ia_preco_entrada: '0.20', ia_preco_saida: '1.20', ia_preco_minuto: '0.0045', ia_limite_dia: '80',
   link_consultoria: '', link_aula: '', link_principios: '', oferta_ligada: '1', oferta_whatsapp: '', oferta_nome: 'Rhus Moreira', oferta_descricao: 'especialista em construir patrimônio com consórcio', oferta_minimo: '200', venda_preco: '', aviso_intervalo: '40', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
+  emp_razao: '', emp_fantasia: '', emp_cnpj: '', emp_endereco: '', emp_cidade: '', emp_email: '', emp_whatsapp: '', emp_encarregado: '', emp_encarregado_email: '', emp_hospedagem: '',
+  plano_nome: 'Plano do casal', plano_de: '', plano_por: '', plano_avista: '', plano_nota: '', plano_renovacao: '', link_checkout: '', pagina_venda: '0',
   smtp_servidor: 'smtp.hostinger.com', smtp_porta: '465', smtp_usuario: '', smtp_remetente: '',
 };
 function cfg(chave) {

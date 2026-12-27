@@ -22,7 +22,7 @@ function criarCasal({ nome, telefone, email, moeda = 'BRL', fuso = 'America/Sao_
     return casal(id);
   });
 }
-const casal = (id) => { const c = um('SELECT * FROM casais WHERE id=?', id); if (c) { c.avisos = { diario: true, hora_diario: 19, manha: true, ...JSON.parse(c.avisos) }; c.formas = JSON.parse(c.formas); c.acordos = JSON.parse(c.acordos); } return c; };
+const casal = (id) => { const c = um('SELECT * FROM casais WHERE id=?', id); if (c) { c.avisos = { diario: true, hora_diario: 19, manha: true, ...JSON.parse(c.avisos) }; c.formas = [...new Set([...JSON.parse(c.formas), ...todos('SELECT nome FROM cartoes WHERE casal_id=? AND ativo=1 ORDER BY id', id).map((k) => k.nome)])]; c.acordos = JSON.parse(c.acordos); } return c; };
 const membros = (casalId) => todos('SELECT * FROM membros WHERE casal_id=? ORDER BY lugar', casalId);
 const membro = (id) => um('SELECT * FROM membros WHERE id=?', id);
 const parceiro = (m) => um('SELECT * FROM membros WHERE casal_id=? AND id<>?', m.casal_id, m.id);
@@ -52,7 +52,7 @@ function resolverCategoria(casalId, ref, tipo = 'despesa') {
 function contexto(m) {
   const c = casal(m.casal_id);
   return {
-    casal: c, membro: m, hoje: D.hoje(c.fuso), moeda: c.moeda, formas: c.formas,
+    casal: c, membro: m, hoje: D.hoje(c.fuso), moeda: c.moeda, formas: c.formas, cartoes: todos('SELECT id, nome FROM cartoes WHERE casal_id=? AND ativo=1', c.id),
     contas: todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1', c.id).filter((k) => k.frequencia !== 'unica' || !contaPaga(k.id)), metas: todos('SELECT * FROM metas WHERE casal_id=? AND ativa=1', c.id),
     recentes: recentes(m), par: (parceiro(m) || {}).nome || null, proprias: categorias(c.id), aprendizado: todos('SELECT * FROM aprendizado WHERE casal_id=?', c.id),
   };
@@ -88,10 +88,10 @@ function restaurar(m, linhas, remover = []) { transacao(() => { for (const id of
 /* Começar de novo. "lancamentos" mantém contas fixas, sonhos e ajustes; "tudo" deixa como no primeiro dia. */
 function zerar(casalId, tudo) {
   transacao(() => {
-    const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado', 'notificacoes']);
+    const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado', 'notificacoes', 'faturas', 'encontros', 'decisoes']);
     rodar("UPDATE contas SET ativa=0 WHERE casal_id=? AND frequencia='unica'", casalId); rodar('DELETE FROM pendencias WHERE membro_id IN (SELECT id FROM membros WHERE casal_id=?)', casalId);
     rodar("DELETE FROM avisos_enviados WHERE chave LIKE ?", `semgasto:${casalId}:%`);
-    if (!tudo) return; some(['contas', 'metas', 'dividas', 'saldos', 'jornada', 'lembretes', 'mensagens']);
+    if (!tudo) return; some(['cartoes', 'cartas', 'recados', 'contas', 'metas', 'dividas', 'saldos', 'jornada', 'lembretes', 'mensagens']);
     rodar('UPDATE categorias SET limite=NULL WHERE casal_id=?', casalId); rodar('DELETE FROM categorias WHERE casal_id=? AND chave IS NULL', casalId); rodar("UPDATE casais SET formas='[]', reuniao_dia=0, reuniao_hora=18, guardar=0, dizimo=0, acordos='{}', jornada_inicio=NULL WHERE id=?", casalId); rodar("UPDATE membros SET etapa='renda' WHERE casal_id=?", casalId);
   });
 }

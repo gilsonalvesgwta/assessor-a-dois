@@ -3,7 +3,7 @@ const { um, todos, rodar, cfg, gravarCfg, SECRETAS, PADRAO, copiar, agoraSql, re
 const { HttpError, json, send, parseCookies, clientIp, rateLimit } = require('./http');
 const { token, hash, igual, derivar } = require('./cripto');
 const { bonito, canonico } = require('./telefone');
-const D = require('./datas'); const dom = require('./dominio'); const as = require('./assessor'); const canais = require('./canais'); const ia = require('./ia'); const email = require('./email');
+const D = require('./datas'); const dom = require('./dominio'); const as = require('./assessor'); const canais = require('./canais'); const ia = require('./ia'); const email = require('./email'); const tm = require('./termos');
 const cookie = (v, h) => `admin=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${h * 3600}${(process.env.PUBLIC_URL || '').startsWith('https') ? '; Secure' : ''}`;
 const base = () => process.env.PUBLIC_URL || 'http://localhost:3000';
 
@@ -22,7 +22,7 @@ module.exports = (r) => {
 
   rota('get', '/api/admin/visao', () => {
     const casais = todos('SELECT * FROM casais').map((c) => ({ ...c, ativo: dom.acessoAtivo(c) })); const n = (s, ...p) => um(s, ...p).n;
-    return { produto: cfg('produto_nome'), casais: casais.length, ativos: casais.filter((c) => c.ativo).length, testes: casais.filter((c) => c.ativo && c.origem === 'teste').length, completos: n('SELECT COUNT(*) n FROM (SELECT casal_id FROM membros GROUP BY casal_id HAVING COUNT(*)=2)'), usaram_7d: n("SELECT COUNT(DISTINCT casal_id) n FROM mensagens WHERE direcao='entrada' AND criado>=datetime('now','-7 days')"), recebidas_30d: n("SELECT COUNT(*) n FROM mensagens WHERE direcao='entrada' AND canal<>'painel' AND criado>=datetime('now','-30 days')"), enviadas_30d: n("SELECT COUNT(*) n FROM mensagens WHERE direcao='saida' AND canal<>'painel' AND criado>=datetime('now','-30 days')"), ia_30d: um("SELECT COALESCE(SUM(custo_usd),0) n FROM uso_ia WHERE criado>=datetime('now','-30 days')").n, fila: n("SELECT COUNT(*) n FROM fila WHERE situacao='fila'"), falhas: n("SELECT COUNT(*) n FROM fila WHERE situacao='falhou' AND criado>=datetime('now','-7 days')"),
+    return { pedidos: n("SELECT COUNT(*) n FROM pedidos WHERE situacao='novo'"), documentos: tm.situacao().filter((d) => !d.publicado).length, produto: cfg('produto_nome'), casais: casais.length, ativos: casais.filter((c) => c.ativo).length, testes: casais.filter((c) => c.ativo && c.origem === 'teste').length, completos: n('SELECT COUNT(*) n FROM (SELECT casal_id FROM membros GROUP BY casal_id HAVING COUNT(*)=2)'), usaram_7d: n("SELECT COUNT(DISTINCT casal_id) n FROM mensagens WHERE direcao='entrada' AND criado>=datetime('now','-7 days')"), recebidas_30d: n("SELECT COUNT(*) n FROM mensagens WHERE direcao='entrada' AND canal<>'painel' AND criado>=datetime('now','-30 days')"), enviadas_30d: n("SELECT COUNT(*) n FROM mensagens WHERE direcao='saida' AND canal<>'painel' AND criado>=datetime('now','-30 days')"), ia_30d: um("SELECT COALESCE(SUM(custo_usd),0) n FROM uso_ia WHERE criado>=datetime('now','-30 days')").n, fila: n("SELECT COUNT(*) n FROM fila WHERE situacao='fila'"), falhas: n("SELECT COUNT(*) n FROM fila WHERE situacao='falhou' AND criado>=datetime('now','-7 days')"),
       por_dia: todos("SELECT date(criado,'-3 hours') dia, COUNT(*) n FROM mensagens WHERE direcao='entrada' AND criado>=datetime('now','-13 days') GROUP BY dia ORDER BY dia"), registros: todos('SELECT * FROM registros ORDER BY id DESC LIMIT 12'),
       passos: { numero: !!cfg('whatsapp_numero'), canal: cfg('canal') === 'meta' ? !!(cfg('meta_token') && cfg('meta_phone_id') && cfg('meta_app_secret')) : !!(cfg('evolution_url') && cfg('evolution_chave')), ia: ia.ligada(), greenn: !!cfg('greenn_produtos'), email: email.pronto() } };
   });
@@ -40,9 +40,19 @@ module.exports = (r) => {
   rota('get', '/api/admin/config', () => { const v = {}; for (const k of Object.keys(PADRAO)) v[k] = cfg(k); const secretas = {}; for (const k of SECRETAS) secretas[k] = !!cfg(k); return { valores: v, secretas, enderecos: { greenn: `${base()}/webhook/greenn/${derivar('webhook-greenn')}`, meta: `${base()}/webhook/meta`, meta_verificacao: canais.tokenVerificacao() } }; });
   rota('put', '/api/admin/config', ({ corpo }) => {
     for (const [k, v] of Object.entries(corpo)) { if (!(k in PADRAO) && !SECRETAS.has(k)) continue; if (SECRETAS.has(k) && v === '') continue; // vazio mantém a senha gravada
-      if (/_url$/.test(k) && v && !/^https?:\/\//.test(v)) throw new HttpError(422, 'Os endereços precisam começar com https://'); if (k === 'canal' && !['evolution', 'meta'].includes(v)) continue; if (['whatsapp_numero', 'oferta_whatsapp'].includes(k) && v && !canonico(v)) throw new HttpError(422, 'Número do WhatsApp inválido.'); gravarCfg(k, String(v).trim()); }
+      if ((/_url$/.test(k) || k === 'link_checkout') && v && !/^https?:\/\//.test(v)) throw new HttpError(422, 'Os endereços precisam começar com https://'); if (k === 'canal' && !['evolution', 'meta'].includes(v)) continue; if (['whatsapp_numero', 'oferta_whatsapp', 'emp_whatsapp'].includes(k) && v && !canonico(v)) throw new HttpError(422, 'Número do WhatsApp inválido.'); gravarCfg(k, String(v).trim()); }
     return { ok: true };
   });
+  // documentos legais: rascunho, prévia e versões
+  rota('get', '/api/admin/documentos', () => ({ itens: tm.situacao(), campos: Object.entries(tm.CAMPOS).map(([k, [t, v]]) => ({ campo: k, titulo: t, valor: v() || '' })), aceites: todos("SELECT tipo, versao, COUNT(*) n FROM aceites GROUP BY tipo, versao") }));
+  rota('put', '/api/admin/documentos/:tipo', ({ params, corpo }) => { const p = tm.salvar(params.tipo, corpo.texto); return { falta: p.falta, html: tm.html(p.texto) }; });
+  rota('post', '/api/admin/documentos/:tipo/previa', ({ corpo }) => { const p = tm.preencher(String(corpo.texto || '').slice(0, 60000)); return { falta: p.falta, html: tm.html(p.texto) }; });
+  rota('post', '/api/admin/documentos/:tipo/publicar', ({ params, corpo }) => { const d = tm.publicar(params.tipo, { nota: corpo.nota, aceite: corpo.aceite === true }); return { versao: d.versao }; });
+  rota('delete', '/api/admin/documentos/:tipo', ({ params }) => { tm.voltarModelo(params.tipo); return { ok: true }; });
+  rota('get', '/api/admin/documentos/:tipo/pagina', ({ params, res }) => { if (!tm.DOCS[params.tipo]) throw new HttpError(404, 'Documento não encontrado.'); require('./paginas').documento(res, params.tipo, Date.now().toString(36), true); });
+  rota('get', '/api/admin/venda', ({ res }) => { require('./paginas').venda(res, Date.now().toString(36), true); });
+  rota('get', '/api/admin/pedidos', () => ({ tipos: require('./conta').PEDIDOS, itens: todos("SELECT p.*, c.nome casal FROM pedidos p LEFT JOIN casais c ON c.id=p.casal_id ORDER BY CASE p.situacao WHEN 'novo' THEN 0 WHEN 'andamento' THEN 1 ELSE 2 END, p.id DESC LIMIT 300") }));
+  rota('patch', '/api/admin/pedidos/:id', ({ params, corpo }) => { if (!['novo', 'andamento', 'resolvido'].includes(corpo.situacao)) throw new HttpError(422, 'Situação inválida.'); rodar('UPDATE pedidos SET situacao=? WHERE id=?', corpo.situacao, params.id); return { ok: true }; });
   const tentar = async (fn) => { try { return await fn(); } catch (e) { throw new HttpError(422, e.message); } };
   rota('get', '/api/admin/whatsapp', async () => { try { return await canais.situacao(); } catch (e) { return { conectado: false, motivo: e.message }; } });
   rota('post', '/api/admin/whatsapp/conectar', () => tentar(canais.conectarEvolution));
