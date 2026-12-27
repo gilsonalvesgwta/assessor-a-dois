@@ -52,6 +52,12 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 - Quem não escreve há 7 dias recebe a cada 3 dias; depois de 21 dias, a cada 7; de 45, a cada 15; de 90, a cada 30. Nesses dias a mensagem explica a mudança e pergunta: todo dia, uma vez por semana ou parar. Voltou a escrever, volta ao normal.
 - `parar avisos` desliga todos os avisos daquela pessoa; `parar lembretes`, só os de todo dia; `uma vez por semana` e `voltar avisos` mudam a escolha. Avisos de contas a vencer continuam até a pessoa pedir para parar.
 
+## Um anota, o outro fica sabendo
+
+- `server/novidades.js`: 3 minutos depois da última anotação, a outra pessoa recebe uma mensagem com tudo o que veio seguido. Entre uma e outra, no mínimo 15 minutos; em dia cheio, uma por hora. Entre 22h e 8h, espera a manhã.
+- Gasto particular nunca vira aviso. Corrigir ou desfazer antes de sair vale.
+- Cada pessoa escolhe: na hora, uma vez por dia ou não receber (`novidades`, `novidades uma vez por dia`, `parar novidades`, ou **Ajustes**). `parar avisos` também desliga.
+
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
 

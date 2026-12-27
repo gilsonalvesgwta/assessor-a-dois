@@ -96,6 +96,11 @@ function zerar(casalId, tudo) {
   });
 }
 const novoLote = () => token(9);
+/* Guarda para contar ao outro: quem anotou e o quê. Particular não entra */
+function contarAoPar(m, ids, origem) {
+  if (origem === 'demo') return; const p = parceiro(m); if (!p || !p.telefone || !p.novidades) return; const h = D.relogio.agora().toISOString().slice(0, 19).replace('T', ' ');
+  for (const id of ids) { const l = um('SELECT particular, parcela FROM lancamentos WHERE id=?', id); if (l && !l.particular && !(l.parcela > 1)) rodar('INSERT INTO novidades(para_id,autor_id,lanc_id,criado) VALUES(?,?,?,?)', p.id, m.id, id, h); }
+}
 function lancar(m, itens, origem = 'texto', lote = novoLote()) {
   if (!itens.length) throw new Erro('Nada para lançar.');
   const c = casal(m.casal_id); const ids = [];
@@ -113,6 +118,7 @@ function lancar(m, itens, origem = 'texto', lote = novoLote()) {
           c.id, dono, tipo, v, String(i.descricao || cat.nome).trim().slice(0, 80) || cat.nome, cat.id, D.somarMesesData(data, k), i.forma ? String(i.forma).slice(0, 40) : null, particular, grupo, n > 1 ? k + 1 : null, n > 1 ? n : null, origem, lote, n === 1 && i.moeda_orig ? i.moeda_orig : null, n === 1 && i.moeda_orig ? i.valor_orig : null, n === 1 && i.moeda_orig ? i.taxa || null : null).lastInsertRowid));
       });
     }
+    contarAoPar(m, ids, origem);
   });
   return { lote, ids };
 }
@@ -171,7 +177,7 @@ function pagarConta(m, contaId, { valor, competencia, origem = 'texto', data = n
   if (!alvo) throw new Erro(`${k.nome} já está em dia.`);
   if (alvo.paga) throw new Erro(`${k.nome} de ${D.curta(alvo.data)} já estava marcada.`);
   const lote = novoLote(); const v = valor || k.valor;
-  rodar('INSERT INTO lancamentos(casal_id,membro_id,tipo,valor,descricao,categoria_id,data,conta_id,competencia,origem,lote) VALUES(?,?,?,?,?,?,?,?,?,?,?)', c.id, k.tipo === 'receita' && k.membro_id ? k.membro_id : m.id, k.tipo, v, k.nome, k.categoria_id, data || hoje, k.id, alvo.data, origem, lote);
+  const novo = rodar('INSERT INTO lancamentos(casal_id,membro_id,tipo,valor,descricao,categoria_id,data,conta_id,competencia,origem,lote) VALUES(?,?,?,?,?,?,?,?,?,?,?)', c.id, k.tipo === 'receita' && k.membro_id ? k.membro_id : m.id, k.tipo, v, k.nome, k.categoria_id, data || hoje, k.id, alvo.data, origem, lote); contarAoPar(m, [Number(novo.lastInsertRowid)], origem);
   return { conta: k, competencia: alvo.data, valor: v, lote };
 }
 

@@ -8,6 +8,7 @@ const as = require('./assessor');
 const canais = require('./canais');
 const email = require('./email');
 const hb = require('./habito');
+const nov = require('./novidades');
 const cambio = require('./cambio');
 const ent = require('./entradas');
 const umaVez = (chave) => rodar('INSERT OR IGNORE INTO avisos_enviados(chave) VALUES(?)', chave).changes === 1;
@@ -36,6 +37,7 @@ function naVez(m, tipo, p, hora, largura) {
 }
 const embaralhar = (xs) => { for (let i = xs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
 function rodada() {
+  try { nov.rodada((m, t) => { canais.enfileirar(m, t, null, 1); rodar('INSERT INTO mensagens(casal_id,membro_id,telefone,canal,direcao,tipo,texto) VALUES(?,?,?,?,?,?,?)', m.casal_id, m.id, m.telefone, cfg('canal'), 'saida', 'novidade', t); }); } catch (e) { registrar('erro', 'avisos', `novidades: ${e.message}`); }
   for (const l of todos('SELECT l.* FROM lembretes l WHERE enviado=0 AND quando<=?', agoraSql())) { rodar('UPDATE lembretes SET enviado=1 WHERE id=?', l.id); const c = dom.casal(l.casal_id); if (dom.acessoAtivo(c)) avisar(dom.membro(l.membro_id), `⏰ Lembrete: ${l.texto}`, null, 1); }
   for (const { id } of embaralhar(todos("SELECT id FROM casais WHERE status='ativo'"))) { if (espalhar.ligado && canais.cheia()) break; try { doCasal(id); } catch (e) { registrar('erro', 'avisos', `casal ${id}: ${e.message}`); } }
 }
@@ -69,7 +71,7 @@ function doCasal(id) {
 function lembrar(m, prioridade = 2) { const t = m.etapa === 'inicio' ? as.comecar(m) : hb.noite(m); if (t) avisar(m, t, null, prioridade); return !!t; }
 function diario() {
   const h = new Date().toISOString().slice(0, 10); if (!umaVez(`diario:${h}`)) return;
-  rodar("DELETE FROM mensagens WHERE criado<datetime('now','-90 days')"); rodar("DELETE FROM fila WHERE situacao<>'fila' AND criado<datetime('now','-7 days')"); rodar("DELETE FROM registros WHERE criado<datetime('now','-30 days')"); rodar("DELETE FROM sessoes WHERE expira<datetime('now')"); rodar("DELETE FROM acessos WHERE expira<datetime('now')"); rodar("DELETE FROM avisos_enviados WHERE criado<datetime('now','-100 days') AND chave NOT LIKE 'teste:%' AND chave NOT LIKE 'semdupla:%' AND chave NOT LIKE 'mudou-entradas:%' AND chave NOT LIKE 'dicapainel:%'"); require('./contatos').limpar(); rodar("DELETE FROM vendas WHERE criado<datetime('now','-400 days')");
+  rodar("DELETE FROM mensagens WHERE criado<datetime('now','-90 days')"); rodar("DELETE FROM fila WHERE situacao<>'fila' AND criado<datetime('now','-7 days')"); rodar("DELETE FROM registros WHERE criado<datetime('now','-30 days')"); rodar("DELETE FROM sessoes WHERE expira<datetime('now')"); rodar("DELETE FROM acessos WHERE expira<datetime('now')"); rodar("DELETE FROM avisos_enviados WHERE criado<datetime('now','-100 days') AND chave NOT LIKE 'teste:%' AND chave NOT LIKE 'semdupla:%' AND chave NOT LIKE 'mudou-entradas:%' AND chave NOT LIKE 'dicapainel:%' AND chave NOT LIKE 'novidade1:%' AND chave NOT LIKE 'novidadeautor:%'"); require('./contatos').limpar(); rodar("DELETE FROM vendas WHERE criado<datetime('now','-400 days')");
   try { copiar(); } catch (e) { registrar('erro', 'cópia de segurança', e.message); }
 }
 function iniciar() { const t = () => { try { rodada(); diario(); canais.processarFila(); cambio.atualizar().catch((e) => registrar('erro', 'câmbio', e.message)); } catch (e) { registrar('erro', 'agendador', e.message); } }; setTimeout(t, 3000).unref(); setInterval(t, 30000).unref(); }

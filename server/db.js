@@ -126,6 +126,10 @@ CREATE TRIGGER v_saldos_d AFTER DELETE ON saldos BEGIN UPDATE casais SET versao=
 `ALTER TABLE fila ADD COLUMN prioridade INTEGER NOT NULL DEFAULT 0;`,
 /* 10: quem pediu para não receber nenhum aviso. membros.lembretes: 0 parou o de todo dia, 1 todo dia, 2 uma vez por semana */
 `ALTER TABLE membros ADD COLUMN silenciado INTEGER NOT NULL DEFAULT 0;`,
+/* 11: avisar um quando o outro anota. membros.novidades: 0 não, 1 na hora, 2 uma vez por dia */
+`ALTER TABLE membros ADD COLUMN novidades INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE novidades (id INTEGER PRIMARY KEY, para_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, autor_id INTEGER NOT NULL REFERENCES membros(id) ON DELETE CASCADE, lanc_id INTEGER NOT NULL REFERENCES lancamentos(id) ON DELETE CASCADE, criado TEXT NOT NULL);
+CREATE INDEX i_novidades ON novidades(para_id);`,
 ];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {

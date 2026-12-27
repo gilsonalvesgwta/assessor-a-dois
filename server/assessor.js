@@ -16,6 +16,7 @@ const cs = require('./conselho');
 const cambio = require('./cambio');
 const { porExtenso } = require('./ajustes');
 const hb = require('./habito');
+const nov = require('./novidades');
 const ent = require('./entradas');
 const ctt = require('./contatos');
 const sd = require('./saldos');
@@ -107,7 +108,7 @@ function executar(m, acoes, origem) {
         const fat = !a.confirmada && a.lancamentos.find((i) => i.descricao === 'Fatura do cartão'); const nCartao = fat ? um("SELECT COUNT(*) n FROM lancamentos WHERE casal_id=? AND tipo='despesa' AND data>=? AND forma IS NOT NULL AND forma NOT IN ('pix','debito','dinheiro','boleto') AND forma NOT LIKE '%conta%' AND forma NOT LIKE '%bito%' AND forma NOT LIKE '%pix%' AND forma NOT LIKE '%dinheiro%' AND forma NOT LIKE '%boleto%'", c.id, D.somarDias(hoje, -40)).n : 0;
         if (nCartao >= 3) { dom.guardarPendencia(m, 'fatura', { itens: a.lancamentos }); partes.push(`Vocês já anotaram ${nCartao} compras no cartão neste período. Se eu lançar a fatura de ${f(fat.valor)}, o gasto conta duas vezes.\n\nLanço mesmo assim? Responda *sim* ou *não*.`); continue; }
         for (const l of a.lancamentos) { const x = (m._trocas || []).find((y) => y.reais === l.valor); if (x && l.tipo !== 'receita') Object.assign(l, { moeda_orig: x.moeda, valor_orig: x.valor, taxa: Math.round(x.taxa * 1e4) / 1e4 }); } const r = lancarComContas(m, a.lancamentos, origem); partes.push(r + (a.orig ? `\n${cambio.nota(a.orig)}` : '')); mostraLivre = true;
-        const dica = a.lancamentos.length === 1 && um('SELECT COUNT(DISTINCT lote) n FROM lancamentos WHERE casal_id=? AND membro_id=?', c.id, m.id).n <= 3 && !/responda \*(corrigir|desfazer)/i.test(r) ? `✏️ Errou o valor? Responda _era ${Math.round(a.lancamentos[0].valor / 100) + 15}_. Para mudar outro, mande *editar*.` : ''; if (dica) partes.push(dica); const fogo = hb.marco(c.id); if (fogo) partes.push(fogo);
+        const dica = a.lancamentos.length === 1 && um('SELECT COUNT(DISTINCT lote) n FROM lancamentos WHERE casal_id=? AND membro_id=?', c.id, m.id).n <= 3 && !/responda \*(corrigir|desfazer)/i.test(r) ? `✏️ Errou o valor? Responda _era ${Math.round(a.lancamentos[0].valor / 100) + 15}_. Para mudar outro, mande *editar*.` : ''; if (dica) partes.push(dica); if (a.lancamentos.some((l) => !l.particular)) { const av = nov.contaAoAutor(m); if (av) partes.push(av); } const fogo = hb.marco(c.id); if (fogo) partes.push(fogo);
       } else if (a.tipo === 'pagar_conta') {
         const r = dom.pagarConta(m, a.conta_id, { valor: a.valor, origem }); dom.limparPendencia(m);
         partes.push(`✅ *${r.conta.nome}* de ${D.curta(r.competencia)} ${r.conta.tipo === 'receita' ? 'recebido' : 'paga'}: ${f(r.valor)}.`); mostraLivre = true;
@@ -161,6 +162,7 @@ function executar(m, acoes, origem) {
       else if (a.tipo === 'conversar' || a.tipo === 'perguntar') partes.push(a.resposta);
       else if (a.tipo === 'dia_ok') partes.push(hb.fechar(m));
       else if (a.tipo === 'avisos') partes.push(hb.escolher(m, a.opcao));
+      else if (a.tipo === 'novidades') partes.push(nov.escolher(m, a.opcao));
       else if (a.tipo === 'lembrete_diario') { if (a.ligar) rodar('UPDATE membros SET lembretes=1, silenciado=0 WHERE id=?', m.id); else rodar('UPDATE membros SET lembretes=0 WHERE id=?', m.id); const av = { ...c.avisos, ...(a.ligar ? { diario: true } : {}) }; if (a.ligar && a.hora !== null && a.hora !== undefined) av.hora_diario = Math.min(22, Math.max(6, a.hora)); rodar('UPDATE casais SET avisos=? WHERE id=?', JSON.stringify(av), c.id); partes.push(a.ligar ? `⏰ Combinado. Todo dia, entre ${av.hora_diario}h e ${av.hora_diario + 1}h, eu lembro você de anotar. Para mudar: _lembrete diário às 21h_. Para parar: _parar lembretes_.` : 'Certo, parei as mensagens de todo dia para você: o bom dia e o lembrete da noite. Os avisos de contas e os resumos continuam; para parar tudo, mande *parar avisos*. Para voltar, me diga: _lembrete diário às 19h_.'); }
       else if (a.tipo === 'ajuda') partes.push(AJUDA());
       else if (a.tipo === 'saudacao') partes.push(`Oi, ${m.nome}! ${fraseLivre(c.id)}\n\nMe conte um gasto ou mande *ajuda* para ver o que eu faço.`);
@@ -447,7 +449,7 @@ function iniciarReuniao(m) {
 function perguntaCurta(m, d) { const t = perguntaReuniao(m, d).replace(/^Agora, olhar para frente\.\n\n/, ''); const n = t.match(/\*[^*]+\*/g) || [t]; return ['projeto', 'cumprido'].includes(d.passo) ? t : d.passo === 'paz' ? n.pop() : n[0]; }
 /* "viagem" encontra o sonho "Viajar" */
 function acharSonho(t, ms) { const raiz = (w) => w.slice(0, 4).replace(/j$/, 'g'); const ps = t.split(/\s+/).filter((w) => w.length > 3).map(raiz); return acharNome(t, ms) || ms.find((y) => semAcento(y.nome).split(/\s+/).some((w) => w.length > 3 && ps.includes(raiz(w)))) || null; }
-const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao', 'ajustar', 'atualizar_conta', 'encerrar_conta', 'nao_e_gasto', 'saque', 'zerar', 'tirar_limite', 'apagar_sonho', 'apagar_combinado', 'conselho', 'planilha', 'interesse', 'sem_convites', 'saldo', 'editar_meta', 'editar', 'dia_ok', 'lembrete_diario', 'avisos']);
+const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao', 'ajustar', 'atualizar_conta', 'encerrar_conta', 'nao_e_gasto', 'saque', 'zerar', 'tirar_limite', 'apagar_sonho', 'apagar_combinado', 'conselho', 'planilha', 'interesse', 'sem_convites', 'saldo', 'editar_meta', 'editar', 'dia_ok', 'lembrete_diario', 'avisos', 'novidades']);
 /* Lê a resposta do passo. Devolve null quando o que foi dito não responde à pergunta. */
 function respostaReuniao(m, d, texto, t, t0) {
   const c = dom.casal(m.casal_id); const aceita = t0 === 'sim' || /^(a |usa a |pode ser a )?sugestao$|^(pode ser|essa|esse|isso|fechado)$/.test(t); const palavras = t.split(/\s+/).length;

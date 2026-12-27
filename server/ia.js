@@ -94,6 +94,7 @@ Regras:
 - saldo: a pessoa conta quanto TEM guardado, na conta ou investido ("tenho 15 mil no CDB do Nubank"), ou manda a tela de saldo ou de investimentos. nome curto ("Investimentos Nubank", "Conta Itaú") e valor. Uma ação por saldo. NUNCA é entrada nem renda.
 - Resgate de investimento, estorno e transferência entre contas próprias não são renda: use conversar e diga que não somou.
 - Quer parar de receber mensagens ou avisos, ou receber menos: use conversar e ensine a responder *parar avisos*, *uma vez por semana* ou *voltar avisos*.
+- Quer ou não quer saber quando o par anota algo: use conversar e ensine *novidades*, *novidades uma vez por dia* ou *parar novidades*.
 - painel: qualquer pedido de link, acesso, login ou para ver o sistema, o site ou os gráficos. guardar: valor e nome da meta. limite: categoria e valor.
 - conselho: pedem relatório da semana, feedback, conselho ou "como estamos indo". planilha: querem a planilha ou o Excel.
 - lembrete: nome é o texto, data e hora (HH:MM, padrão 09:00).
