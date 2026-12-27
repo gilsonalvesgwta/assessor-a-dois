@@ -35,6 +35,14 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 - **Novo usuário:** a primeira pergunta é com quem divide as contas. O número é conferido na Evolution (`/chat/whatsappNumbers`) e a pessoa recebe a explicação. Ela só entra na conta depois de responder sim. São até duas pessoas por conta.
 - **Entradas:** "Ver de onde vem" no painel ou `entradas` no WhatsApp. O extrato liga a renda prevista e deixa de fora transferências entre os dois. O que parece repetido é perguntado, nunca apagado sozinho.
 
+## Renda, dólar, saldos e ajuda
+
+- **Renda é só o que a pessoa diz.** Do extrato entram apenas gastos. Entradas, pagamento de fatura e aplicação ficam de fora, com aviso. O que já tinha vindo de extrato foi para "Fora da conta" (coluna `fora`), visível em **Entradas** e reversível.
+- **Dólar no extrato ou na fatura:** ficam guardados o valor em dólar, a cotação e o valor em reais. O que conta no mês é o valor em reais.
+- **Saldos e investimentos:** `tenho 15 mil investidos no Nubank`. Ficam em **Relatório › O que vocês têm** e não somam na renda.
+- **Sonhos:** o valor gravado tem de ser um dos que a pessoa disse; se não for, o assessor pergunta. Para mudar: `a viagem custa 5000`.
+- **Dúvidas:** `server/duvidas.js` responde no WhatsApp e na tela **Ajuda**, e serve de manual para a IA.
+
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
 

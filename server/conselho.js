@@ -55,6 +55,7 @@ function conselho(casalId, { s, w, cats, temAntes, metas, ate }) {
   if (!w.limite) { const l = mt.limiteSugerido(casalId, semanaAlvo); if (l.valor && !l.motivo && !l.comeco) { const v = Math.floor(l.valor / 100) * 100; return { tipo: 'limite', limite: v, semana: semanaAlvo, titulo: 'Definam um limite para a semana', texto: `Até *${f(v)}* em mercado, delivery, lazer e o que mais varia. É o que sobra depois das contas${metas.length ? ' e dos sonhos' : ''}.` }; } }
   if (!metas.length) return { tipo: 'texto', titulo: 'Escolham o primeiro sonho', texto: 'Cortar sem motivo cansa. Com um sonho no papel, cada real que sobra tem para onde ir. Me digam: _juntar 5 mil para viajar até dezembro_.' };
   if (cats.length < 2) return { tipo: 'texto', titulo: 'Anotem tudo por uma semana', texto: 'Sem cortar nada. Só anotando, já dá para ver onde o dinheiro escapa, e o próximo conselho vem com número.' };
+  if (an.metaPesada(meta, an.mes(casalId).entradas)) return { tipo: 'texto', titulo: `Confiram o valor de ${meta.nome}`, texto: `Está anotado *${f(meta.alvo)}*, que pede ${f(meta.por_mes)} por mês. Se o valor certo for outro, me digam: _a ${meta.nome.split(' ')[0].toLowerCase()} custa 5 mil_.` };
   return { tipo: 'texto', titulo: 'Repitam a semana', texto: `Não há nada fora do normal.${meta && meta.por_semana ? ` Guardem ${f(meta.por_semana)} para *${meta.nome}* e sigam no ritmo.` : ''}` };
 }
 function aceitar(casalId) {

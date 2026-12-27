@@ -36,6 +36,8 @@ function doCasal(id) {
     if (!m.telefone || !m.lembretes || um("SELECT 1 FROM mensagens WHERE membro_id=? AND direcao='entrada' AND criado>=datetime('now','-3 minutes')", m.id)) continue; // no meio de uma conversa: espera
     if (umaVez(`noite:${m.id}:${hoje}`)) lembrar(m);
   }
+  // quem tinha dinheiro de extrato somado na renda fica sabendo da mudança, uma vez
+  if (p.h >= 8 && p.h < 21) for (const m of ms) if (m.telefone && um("SELECT 1 FROM lancamentos WHERE casal_id=? AND fora=1 AND data>=? LIMIT 1", id, hoje.slice(0, 7) + '-01') && umaVez(`mudou-entradas:${m.id}`)) { const t = ent.avisoDaMudanca(m); if (t) avisar(m, t); }
   // o que parece contado duas vezes nas entradas: pergunta uma vez só
   if (p.h >= 10 && p.h < 18) { const s = ent.suspeitas(id)[0]; const m = s && ms.find((x) => x.telefone && x.lembretes && !x.etapa && !dom.pendencia(x)); if (m && umaVez(`rep:${id}:${s.chave}`)) avisar(m, ent.perguntar(m)); }
   if (a.incentivo && !a.diario && p.h === 19) { const u = um('SELECT MAX(criado) c FROM lancamentos WHERE casal_id=?', id).c; if (u && u < agoraSql(-3 * 86400) && u > agoraSql(-10 * 86400) && umaVez(`incentivo:${id}:${u.slice(0, 10)}`)) ms.slice(0, 1).forEach((m) => avisar(m, `Oi, ${m.nome}! Faz alguns dias que vocês não anotam nada. Me conte de uma vez só, num áudio: o que lembrar já ajuda.`)); }
@@ -45,7 +47,7 @@ function doCasal(id) {
 function lembrar(m) { const t = m.etapa === 'inicio' ? as.comecar(m) : hb.noite(m); if (t) avisar(m, t); return !!t; }
 function diario() {
   const h = new Date().toISOString().slice(0, 10); if (!umaVez(`diario:${h}`)) return;
-  rodar("DELETE FROM mensagens WHERE criado<datetime('now','-90 days')"); rodar("DELETE FROM fila WHERE situacao<>'fila' AND criado<datetime('now','-7 days')"); rodar("DELETE FROM registros WHERE criado<datetime('now','-30 days')"); rodar("DELETE FROM sessoes WHERE expira<datetime('now')"); rodar("DELETE FROM acessos WHERE expira<datetime('now')"); rodar("DELETE FROM avisos_enviados WHERE criado<datetime('now','-100 days') AND chave NOT LIKE 'teste:%' AND chave NOT LIKE 'semdupla:%'"); require('./contatos').limpar(); rodar("DELETE FROM vendas WHERE criado<datetime('now','-400 days')");
+  rodar("DELETE FROM mensagens WHERE criado<datetime('now','-90 days')"); rodar("DELETE FROM fila WHERE situacao<>'fila' AND criado<datetime('now','-7 days')"); rodar("DELETE FROM registros WHERE criado<datetime('now','-30 days')"); rodar("DELETE FROM sessoes WHERE expira<datetime('now')"); rodar("DELETE FROM acessos WHERE expira<datetime('now')"); rodar("DELETE FROM avisos_enviados WHERE criado<datetime('now','-100 days') AND chave NOT LIKE 'teste:%' AND chave NOT LIKE 'semdupla:%' AND chave NOT LIKE 'mudou-entradas:%' AND chave NOT LIKE 'dicapainel:%'"); require('./contatos').limpar(); rodar("DELETE FROM vendas WHERE criado<datetime('now','-400 days')");
   try { copiar(); } catch (e) { registrar('erro', 'cópia de segurança', e.message); }
 }
 function iniciar() { const t = () => { try { rodada(); diario(); canais.processarFila(); cambio.atualizar().catch((e) => registrar('erro', 'câmbio', e.message)); } catch (e) { registrar('erro', 'agendador', e.message); } }; setTimeout(t, 3000).unref(); setInterval(t, 30000).unref(); }

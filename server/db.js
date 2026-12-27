@@ -111,6 +111,18 @@ CREATE TABLE chamados (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFEREN
 CREATE INDEX i_chamados ON chamados(telefone, situacao);
 ALTER TABLE membros ADD COLUMN lembretes INTEGER NOT NULL DEFAULT 1;
 UPDATE casais SET avisos=json_remove(avisos,'$.manha');`,
+/* 8: dinheiro que veio do extrato não é renda até a pessoa dizer (fica visível, fora da conta); valor em dólar com a cotação; saldos e investimentos */
+`ALTER TABLE lancamentos ADD COLUMN fora INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE lancamentos ADD COLUMN moeda_orig TEXT;
+ALTER TABLE lancamentos ADD COLUMN valor_orig INTEGER;
+ALTER TABLE lancamentos ADD COLUMN taxa REAL;
+UPDATE lancamentos SET fora=1 WHERE tipo='receita' AND origem='arquivo' AND conta_id IS NULL;
+CREATE TRIGGER lanc_taxa AFTER UPDATE OF valor ON lancamentos WHEN NEW.valor<>OLD.valor AND NEW.valor_orig>0 BEGIN UPDATE lancamentos SET taxa=ROUND(NEW.valor*1.0/NEW.valor_orig,4) WHERE id=NEW.id; END;
+CREATE TABLE saldos (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, membro_id INTEGER REFERENCES membros(id) ON DELETE SET NULL, nome TEXT NOT NULL, tipo TEXT NOT NULL, valor INTEGER NOT NULL, data TEXT NOT NULL);
+CREATE TABLE saldos_hist (saldo_id INTEGER NOT NULL REFERENCES saldos(id) ON DELETE CASCADE, data TEXT NOT NULL, valor INTEGER NOT NULL, PRIMARY KEY(saldo_id, data));
+CREATE TRIGGER v_saldos_i AFTER INSERT ON saldos BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
+CREATE TRIGGER v_saldos_u AFTER UPDATE ON saldos BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
+CREATE TRIGGER v_saldos_d AFTER DELETE ON saldos BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`,
 ];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {

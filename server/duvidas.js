@@ -1,0 +1,81 @@
+/* Dúvidas sobre o que o assessor faz, com o passo a passo. As mesmas respostas valem no WhatsApp, no painel (Ajuda) e para a IA. */
+const { semAcento } = require('./categorias');
+const site = () => (process.env.PUBLIC_URL || '').replace(/\/$/, '').replace(/^https?:\/\//, '');
+const navegador = () => `*No celular*
+1. Toque no link que eu mando aqui na conversa.
+2. Se o celular perguntar com o que abrir, escolha *Chrome* ou *Safari*.
+3. O painel abre já na sua conta. Não precisa de senha.
+
+*No computador*
+1. Abra o navegador (Chrome, Edge, Firefox ou Safari).
+2. Clique na barra de endereço, no alto da tela, e digite *${site()}*
+3. Aperte *Enter*.
+4. Digite o seu WhatsApp com DDD, o mesmo desta conversa, e clique em *Receber código no WhatsApp*.
+5. O código de 6 números chega aqui. Digite no computador e clique em *Entrar*.
+
+*Para achar fácil depois*
+• Android, no Chrome: toque nos três pontinhos e em *Adicionar à tela inicial*.
+• iPhone, no Safari: toque em Compartilhar e em *Adicionar à Tela de Início*.
+
+*Se não abrir:* o link vale 30 minutos e uma vez só. Mande *painel* que eu envio outro.`;
+const T = [
+  { id: 'relatorio', titulo: 'Posso mandar investimentos, faturas e resumos para montar o relatório?', todas: [/\b(fatura|faturas|extrato|extratos|resumo de contas?|resumos)\b/, /\b(investid\w*|investiment\w*|relatorio|alimentar|plataforma)\b/], texto: () => `*Sim.* Tudo o que você mandar aqui entra no relatório do painel. Faça assim:
+
+1. *Quanto tem guardado ou investido:* escreva _tenho 15 mil investidos no Nubank_ e _saldo do Itaú 2300_, ou mande a foto da tela. Aparece em *Relatório › O que vocês têm*. Não soma na renda do mês.
+2. *Fatura do cartão:* mande o PDF ou a foto. Eu mostro o que achei e só anoto depois do seu *sim*.
+3. *Extrato ou resumo de contas:* do mesmo jeito. Eu anoto só os gastos. O dinheiro que entrou fica de fora, porque pode ser resgate ou transferência.
+4. *Renda:* me diga você: _salário 4200 todo dia 5_.
+
+Se mandar o extrato e a fatura do mesmo mês, eu não repito a compra que já estiver anotada com a mesma data e o mesmo valor.
+
+Para ver o resultado, mande *painel* ou *planilha*.` },
+  { id: 'dolar', titulo: 'Gasto em dólar: você separa o valor em dólar, a cotação e o valor em reais?', todas: [/\b(dolar|dolares|euro|euros|cotacao|moeda estrangeira|outra moeda|us\$)/], texto: () => `*Sim, eu distingo os dois.* Do extrato ou da fatura eu guardo:
+• o valor em dólar (US$ 40)
+• a cotação que o seu cartão usou (R$ 5,60)
+• o valor cobrado em reais (R$ 224), que é o que conta no mês
+
+*Como fazer*
+1. Mande o PDF ou a foto do extrato. Confira a lista que eu mostro e responda *sim*.
+2. Ou escreva na hora: _uber 40 dólares, cotação 5,60_ ou _uber 40 dólares, deu 224 reais_.
+3. Se você não disser a cotação, eu uso a do Banco Central do dia e aviso. O valor do cartão costuma ser um pouco maior; para corrigir, diga _era 224_.
+
+O IOF, quando vem em linha separada, vira um gasto à parte. Para ver o total em dólar, pergunte: _quanto gastei em dólar?_` },
+  { id: 'painel', titulo: 'Como abro o painel no celular ou no computador?', todas: [/\b(painel|sistema|navegador|site|acess\w+|login)\b/], texto: () => `No painel você confere tudo, vê os gráficos, edita e apaga. Mande *painel* aqui e eu envio o seu link.\n\n${navegador()}` },
+  { id: 'entradas', titulo: 'Por que o dinheiro do extrato não soma na renda?', todas: [/\b(entrada|entradas|renda|rendas|salario|receita)\b/, /\b(extrato|soma\w*|conta|como|cadastr\w+|colocar|anot\w+|informar|duplicad\w+|errad\w+)\b/], texto: () => `Porque nem todo dinheiro que cai na conta é renda: pode ser resgate de investimento, transferência ou devolução. *A renda é só o que você me diz.*
+
+*Como informar*
+• Todo mês: _salário 4200 todo dia 5_
+• Uma vez só: _recebi 300 de comissão_
+• Mudou o valor: _salário agora é 4500_
+
+*Como conferir:* mande *entradas* e eu listo uma por uma. No painel, abra *Entradas*: dá para editar, apagar ou tirar da conta o que não for renda.` },
+  { id: 'corrigir', titulo: 'Como corrijo ou apago algo?', todas: [/\b(corrig\w+|corrij\w+|edit\w+|alter\w+|mudar|apag\w+|exclu\w+|errad\w+|errei)\b/], texto: () => `• O último: _era 115_, _foi ontem_, _apaga_\n• Outro: _o mercado foi 95_, _soma 15 no uber_, _apaga o uber_\n• Escolher de uma lista: *editar*\n• Voltar atrás: *desfazer*\n\nNo painel, toque no lápis ao lado do lançamento.` },
+  { id: 'arquivos', titulo: 'Posso mandar foto, áudio, PDF, extrato ou fatura?', todas: [/\b(foto|audio|pdf|cupom|nota|extrato|fatura|arquivo|comprovante|boleto|print)\b/], texto: () => `*Sim.*\n• *Áudio:* conte vários gastos de uma vez. Eu separo.\n• *Cupom ou comprovante:* mande a foto e eu anoto o total.\n• *Boleto:* eu guardo o valor e o vencimento e aviso antes.\n• *Extrato ou fatura:* mande o PDF, a foto ou o arquivo OFX ou CSV. Eu mostro a lista e só anoto depois do seu *sim*. Do extrato entram só os gastos.` },
+  { id: 'saldos', titulo: 'Como informo quanto tenho na conta e investido?', todas: [/\b(investid\w*|investiment\w*|saldos?|poupanca|patrimonio|guardado|em conta|na conta)\b/, /\b(como|consegu\w*|pode|posso|mandar|informar|colocar|registr\w+|cadastr\w+|da para|da pra)\b/], texto: () => `Escreva _tenho 15 mil investidos no Nubank_ ou _saldo do Itaú 2300_, ou mande a foto da tela do banco.\n\nFica em *Relatório › O que vocês têm*, com a data. Não soma na renda. Para atualizar, mande o valor novo. Para ver, mande *patrimônio*.\n\nEu não recomendo onde investir.` },
+  { id: 'contas', titulo: 'Como cadastro contas fixas e recebo avisos?', todas: [/\b(contas? fixas?|conta de|boletos?|vencimento|aluguel|avis\w+|lembr\w+)\b/], texto: () => `Escreva o nome, o valor e o dia: _luz 180 todo dia 15_. Eu aviso antes, no dia e se passar. Quando pagar, diga _paguei a luz_.\n\nO lembrete de anotar chega todo dia. Para mudar a hora: _lembrete diário às 21h_. Para parar: _parar lembretes_.` },
+  { id: 'sonhos', titulo: 'Como crio um sonho ou mudo o valor dele?', todas: [/\b(sonhos?|metas?|juntar|guardar|viagem)\b/], texto: () => `• Criar: _juntar 5 mil para viajar até outubro_\n• Mudar o valor: _a viagem custa 6 mil_\n• Guardar: _guardei 200 para a viagem_\n\nEu divido o que falta pelos meses até a data. Exemplo: R$ 5.000 em 10 meses são R$ 500 por mês. No painel, abra *Sonhos*.` },
+  { id: 'limites', titulo: 'Como defino um limite de gastos?', todas: [/\b(limites?|teto|orcamento)\b/], texto: () => 'Escreva _limite de restaurante 400_ para o mês ou _limite da semana 500_ para tudo o que varia. Eu aviso antes de estourar.' },
+  { id: 'dupla', titulo: 'Como outra pessoa usa comigo?', todas: [/\b(esposa|marido|par|conjuge|filh[oa]|outra pessoa|convid\w+|duas pessoas|junto)\b/, /\b(como|posso|pode|consegu\w*|da para|da pra|convid\w+|adicion\w+|cadastr\w+)\b/], texto: () => 'Mande *convidar* e o número da pessoa. Eu confiro, explico tudo para ela e, quando aceitar, vocês usam a mesma conta, cada um no seu WhatsApp. São até duas pessoas.\n\nGasto só seu: _presente 150 particular_. O outro vê o valor, nunca o detalhe.' },
+  { id: 'planilha', titulo: 'Como baixo a planilha?', todas: [/\b(planilha|excel)\b/], texto: () => 'Mande *planilha* e abra o link. O Excel sai com tudo o que foi anotado até aquele momento: entradas, gastos, contas, sonhos e saldos.' },
+  { id: 'seguranca', titulo: 'É seguro? Você entra no meu banco?', todas: [/\b(segur\w+|senha|privacidade|sigilo|acessa meu banco|conecta\w*|banco)\b/, /\b(segur\w+|senha|privacidade|sigilo|conecta\w*|acess\w+|entra)\b/], texto: () => 'Eu não entro no seu banco, não peço senha e não movimento dinheiro. Só guardo o que você me manda. Fotos e áudios não ficam guardados. No painel, em *Ajustes*, dá para baixar tudo, e para apagar mande _apagar tudo_.' },
+];
+const PERGUNTA = /\?|^(como|onde|quando eu|o que e|pra que|para que|tem como|da pra|da para|posso|pode|consigo|consegue|voce|vc|sera que|e possivel|existe|preciso saber|me explica|me ensina|duvida|nao entendi|nao sei como)\b|\b(voce|vc|ce) (consegue|sabe|pode|vai conseguir|entende|aceita|le)\b|\b(tirar? uma duvida|tenho uma duvida|me explica|me ensina|como (eu )?(faco|funciona|coloco|cadastro|uso|abro|acesso|mando|vejo)|tem como|da pra|e possivel|consegue distinguir)\b/;
+const CAPACIDADE = /\b(voce|vc|ce) (consegue|sabe|pode|vai conseguir|entende|aceita|le)\b|\bduvida\b|\b(como (eu )?(faco|coloco|cadastro|uso|mando|informo|corrijo|mudo|crio|defino|baixo|convido))\b|\b(posso|consigo|tem como|da pra|da para|e possivel) (eu )?(te )?(mandar|enviar|colocar|cadastrar|usar|informar|convidar|editar|corrigir|apagar|mudar|baixar)\b|\bse eu (te |lhe )?(mandar|enviar)\b/;
+/* Devolve a resposta pronta, ou null quando não é dúvida sobre o serviço */
+function achar(texto) {
+  const t = semAcento(texto).replace(/\s+/g, ' ').trim(); if (!PERGUNTA.test(t) || !CAPACIDADE.test(t)) return null;
+  const x = T.find((k) => k.id !== 'painel' && k.todas.every((re) => re.test(t))); return x ? x.texto() : null;
+}
+const lista = () => T.map((k) => ({ id: k.id, titulo: k.titulo, texto: k.texto() }));
+const manual = () => T.map((k) => `## ${k.titulo}\n${k.texto()}`).join('\n').replace(/\*/g, '').slice(0, 9000);
+
+/* Qualquer jeito de pedir o painel. passo=true quando a pessoa não sabe como abrir */
+function pedePainel(texto) {
+  const t = semAcento(texto).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(); if (/\d/.test(t) || t.split(' ').length > 26 || /\b(convite|planilha|excel|apag\w+|zer\w+|aula|pix|boleto|cartao|banco|gastei|paguei)\b/.test(t)) return null;
+  const coisa = /\b(painel|sistema|plataforma|dashboard|site|aplicativo|app|navegador|login|link|minha conta|meus graficos|os graficos|relatorio completo)\b/.test(t); const verbo = /\b(acess\w*|entr(ar|o|a)|abr(ir|e|o|iu)|ver|vejo|visualizar|link|mand\w*|envi\w*|quero|queria|cade|onde|como|login|logar|usar|passa|perdi|expirou|venceu|funciona)\b/.test(t);
+  const so = /^(painel|link|login|acesso|acessar|entrar|site|sistema|plataforma|dashboard|app|aplicativo|navegador)$/.test(t); if (!so && !(coisa && verbo) && !/\b(quero|como|preciso|link (de|do|para)) (o )?(acess(ar|o)|entrar)\b/.test(t)) return null;
+  if (/^como (funciona|usar|uso)\b/.test(t) && !/\b(painel|navegador|site)\b/.test(t)) return null;
+  return { passo: /\b(como|navegador|chrome|safari|computador|pc|notebook|passo|nao (consigo|consegui|abre|abriu|entra|entrou|sei|funciona|funcionou)|dificuldade|ajuda|explica|ensina|internet)\b/.test(t) };
+}
+const textoPainel = (link, passo) => `🖥️ *Seu painel*\n${link}\n\nToque para abrir: já entra na sua conta. O link vale 30 minutos e uma vez só, e é só seu, não encaminhe.\n\nLá você confere tudo, vê os gráficos, edita e apaga.${passo ? `\n\n${navegador()}` : `\n\nNo computador, digite *${site()}* no navegador. Se tiver dificuldade, mande *como acessar o painel*.`}`;
+module.exports = { achar, lista, manual, pedePainel, textoPainel };

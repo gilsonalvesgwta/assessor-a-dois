@@ -91,7 +91,7 @@ function zerar(casalId, tudo) {
     const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado']);
     rodar("UPDATE contas SET ativa=0 WHERE casal_id=? AND frequencia='unica'", casalId); rodar('DELETE FROM pendencias WHERE membro_id IN (SELECT id FROM membros WHERE casal_id=?)', casalId);
     rodar("DELETE FROM avisos_enviados WHERE chave LIKE ?", `semgasto:${casalId}:%`);
-    if (!tudo) return; some(['contas', 'metas', 'dividas', 'jornada', 'lembretes', 'mensagens']);
+    if (!tudo) return; some(['contas', 'metas', 'dividas', 'saldos', 'jornada', 'lembretes', 'mensagens']);
     rodar('UPDATE categorias SET limite=NULL WHERE casal_id=?', casalId); rodar('DELETE FROM categorias WHERE casal_id=? AND chave IS NULL', casalId); rodar("UPDATE casais SET formas='[]', reuniao_dia=0, reuniao_hora=18, guardar=0, dizimo=0, acordos='{}', jornada_inicio=NULL WHERE id=?", casalId); rodar("UPDATE membros SET etapa='renda' WHERE casal_id=?", casalId);
   });
 }
@@ -109,8 +109,8 @@ function lancar(m, itens, origem = 'texto', lote = novoLote()) {
       const dono = i.membro_id && um('SELECT id FROM membros WHERE id=? AND casal_id=?', i.membro_id, c.id) ? i.membro_id : m.id;
       const particular = i.particular && dono === m.id && tipo === 'despesa' ? 1 : 0;
       parcelar(i.valor, n).forEach((v, k) => {
-        ids.push(Number(rodar('INSERT INTO lancamentos(casal_id,membro_id,tipo,valor,descricao,categoria_id,data,forma,particular,grupo,parcela,parcelas,origem,lote) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          c.id, dono, tipo, v, String(i.descricao || cat.nome).trim().slice(0, 80) || cat.nome, cat.id, D.somarMesesData(data, k), i.forma ? String(i.forma).slice(0, 40) : null, particular, grupo, n > 1 ? k + 1 : null, n > 1 ? n : null, origem, lote).lastInsertRowid));
+        ids.push(Number(rodar('INSERT INTO lancamentos(casal_id,membro_id,tipo,valor,descricao,categoria_id,data,forma,particular,grupo,parcela,parcelas,origem,lote,moeda_orig,valor_orig,taxa) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          c.id, dono, tipo, v, String(i.descricao || cat.nome).trim().slice(0, 80) || cat.nome, cat.id, D.somarMesesData(data, k), i.forma ? String(i.forma).slice(0, 40) : null, particular, grupo, n > 1 ? k + 1 : null, n > 1 ? n : null, origem, lote, n === 1 && i.moeda_orig ? i.moeda_orig : null, n === 1 && i.moeda_orig ? i.valor_orig : null, n === 1 && i.moeda_orig ? i.taxa || null : null).lastInsertRowid));
       });
     }
   });
@@ -185,9 +185,9 @@ function criarMeta(m, i) {
 function metas(casalId) {
   return todos('SELECT m.*, COALESCE((SELECT SUM(valor) FROM aportes a WHERE a.meta_id=m.id),0) guardado FROM metas m WHERE casal_id=? AND ativa=1 ORDER BY id', casalId).map((x) => {
     const hoje = D.hoje(casal(casalId).fuso); const falta = Math.max(0, x.alvo - x.guardado);
-    const meses = x.prazo ? Math.max(1, (+x.prazo.slice(0, 4) - +hoje.slice(0, 4)) * 12 + (+x.prazo.slice(5, 7) - +hoje.slice(5, 7)) + 1) : null;
+    const meses = x.prazo ? Math.max(1, (+x.prazo.slice(0, 4) - +hoje.slice(0, 4)) * 12 + (+x.prazo.slice(5, 7) - +hoje.slice(5, 7)) + (+hoje.slice(8) <= 20 ? 1 : 0)) : null;
     const sems = x.prazo ? Math.max(1, Math.ceil(D.diferenca(hoje, x.prazo) / 7)) : null;
-    return { ...x, falta, semanas: sems, por_semana: sems && falta && !x.realizada ? Math.ceil(falta / sems) : null, foto: (um('SELECT versao FROM fotos WHERE meta_id=?', x.id) || {}).versao || null, pct: Math.min(100, Math.floor((x.guardado / x.alvo) * 100)), por_mes: meses && falta && !x.realizada ? Math.ceil(falta / meses) : null };
+    return { ...x, falta, meses, semanas: sems, por_semana: sems && falta && !x.realizada ? Math.ceil(falta / sems) : null, foto: (um('SELECT versao FROM fotos WHERE meta_id=?', x.id) || {}).versao || null, pct: Math.min(100, Math.floor((x.guardado / x.alvo) * 100)), por_mes: meses && falta && !x.realizada ? Math.ceil(falta / meses) : null };
   });
 }
 function guardar(m, metaId, valor, quadro = null) {
@@ -237,7 +237,7 @@ function definirLimite(casalId, ref, valor) {
 /* Gasto particular do outro aparece só como "Gasto particular": o valor entra na conta, o detalhe não. */
 function mascarar(l, quemVe) {
   if (!l.particular || l.membro_id === quemVe) return l;
-  return { ...l, descricao: 'Gasto particular', categoria: 'Particular', categoria_id: null, icone: 'cadeado', forma: null, origem: null, oculto: true };
+  return { ...l, descricao: 'Gasto particular', categoria: 'Particular', categoria_id: null, icone: 'cadeado', forma: null, origem: null, moeda_orig: null, valor_orig: null, taxa: null, oculto: true };
 }
 
 function pendencia(m) { const p = um('SELECT * FROM pendencias WHERE membro_id=?', m.id); return p ? { ...p, dados: JSON.parse(p.dados) } : null; }

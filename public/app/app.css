@@ -139,3 +139,7 @@ dialog{border:0;border-radius:28px;padding:26px 28px 28px;width:min(520px,calc(1
 .conta .abrivel button{all:unset;cursor:pointer;display:block;font:inherit;color:inherit}.conta .abrivel small{display:block;font-size:13px;font-weight:500;color:#C6D0E3;text-decoration:underline;text-underline-offset:3px;margin-top:3px;letter-spacing:0}.conta .abrivel button:hover small{color:#fff}.conta .abrivel button:focus-visible{outline:2.5px solid #fff;outline-offset:5px;border-radius:8px}
 .confira{margin-bottom:20px}.repetida{border-top:1px solid var(--linha);padding:14px 0 4px;margin-top:14px}.repetida .acoes{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
 .soma{display:flex;justify-content:space-between;align-items:baseline;gap:14px}.soma strong{font-size:26px;letter-spacing:-.02em}.sub{font-size:15px;font-weight:600;color:var(--texto2);margin:8px 0 0}
+
+.total-entradas{margin-bottom:20px}.total-entradas strong{display:block;font-size:clamp(36px,6vw,52px);letter-spacing:-.035em;line-height:1.1;margin:4px 0 10px}.sep-p{display:inline-block;width:22px}.entradas li{flex-wrap:wrap;row-gap:8px}
+.ajuda details{border-bottom:1px solid var(--linha)}.ajuda details:last-child{border:0}.ajuda summary{cursor:pointer;padding:18px 0;font-weight:600;font-size:17px}.ajuda details>div{padding:0 0 22px;max-width:68ch;line-height:1.65}
+.entradas li .meio{flex:1 1 130px}.entradas li>.bt{margin-left:auto}@media (max-width:640px){.entradas li .meio{flex-basis:45%}}

@@ -1,6 +1,6 @@
 /* A conversa: recebe o que a pessoa mandou e devolve UMA resposta (cada mensagem a mais custa na API oficial). */
 const { um, todos, rodar, transacao, cfg, registrar, agoraSql } = require('./db');
-const { interpretar, separar, acharNome, lerData, A_PAGAR, A_RECEBER } = require('./interprete');
+const { interpretar, numerosDoSonho, separar, acharNome, lerData, A_PAGAR, A_RECEBER } = require('./interprete');
 const { semAcento, reconhecer, temTermo } = require('./categorias');
 const { fmt, lerNumero } = require('./dinheiro');
 const { canonico } = require('./telefone');
@@ -14,9 +14,12 @@ const imp = require('./importar');
 const { porNome } = require('./ajustes');
 const cs = require('./conselho');
 const cambio = require('./cambio');
+const { porExtenso } = require('./ajustes');
 const hb = require('./habito');
 const ent = require('./entradas');
 const ctt = require('./contatos');
+const sd = require('./saldos');
+const duv = require('./duvidas');
 
 const nomeCat = (casalId, ref, tipo) => dom.resolverCategoria(casalId, ref, tipo).nome;
 const lista = (xs) => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs[xs.length - 1]}`;
@@ -54,6 +57,7 @@ function textoConvite(m) {
   const link = dom.linkConvite(c);
   return `💌 Encaminhe para o seu par entrar com você:\n${link || `Mande para este número a mensagem: *Entrar ${c.convite}*`}`;
 }
+const origDe = (l) => `${fmt(l.valor_orig, l.moeda_orig)}${l.taxa ? ` a R$ ${l.taxa.toFixed(2).replace('.', ',')}` : ''}`;
 const quandoReuniao = (c) => `${[0, 6].includes(c.reuniao_dia) ? 'todo' : 'toda'} ${D.DIAS[c.reuniao_dia]} às ${c.reuniao_hora}h`;
 function proximaEtapa(m, atual) {
   atual = base(atual); const ordem = m.lugar === 2 ? ['renda', 'maisrenda'] : dom.casal(m.casal_id).fe ? ['renda', 'maisrenda', 'contas', 'dizimo', 'sonho'] : ['renda', 'maisrenda', 'contas', 'sonho'];
@@ -61,7 +65,7 @@ function proximaEtapa(m, atual) {
   rodar('UPDATE membros SET etapa=? WHERE id=?', prox, m.id); m.etapa = prox;
   if (prox) return pergunta(prox);
   const conv = m.lugar === 1 && !dom.parceiro(m) && !ctt.chamadoDe(m.casal_id) && !semDupla(m) ? `\n\n${textoConvite(m)}` : '';
-  return `Tudo pronto! ${fraseLivre(m.casal_id)}\n\nDaqui para frente, me mande cada gasto na hora: _mercado 85_, um áudio ou a foto do cupom.${m.lugar === 1 ? `\n\nUma vez por semana vocês fazem a *reunião* de 30 minutos. Está marcada para ${quandoReuniao(dom.casal(m.casal_id))}. Para mudar, me diga: _reunião quarta 20h_.` : ''}${conv}`;
+  return `Tudo pronto! ${fraseLivre(m.casal_id)}\n\nDaqui para frente, me mande cada gasto na hora: _mercado 85_, um áudio ou a foto do cupom.\n\n🖥️ Tudo o que você me conta também aparece no seu *painel*, com gráficos, para conferir e ajustar. Mande *painel* a qualquer hora e eu envio o link.${m.lugar === 1 ? `\n\nUma vez por semana vocês fazem a *reunião* de 30 minutos. Está marcada para ${quandoReuniao(dom.casal(m.casal_id))}. Para mudar, me diga: _reunião quarta 20h_.` : ''}${conv}`;
 }
 
 /* ---------- rendas e contas: outra ou a mesma? ---------- */
@@ -102,7 +106,7 @@ function executar(m, acoes, origem) {
       if (a.tipo === 'lancar') {
         const fat = !a.confirmada && a.lancamentos.find((i) => i.descricao === 'Fatura do cartão'); const nCartao = fat ? um("SELECT COUNT(*) n FROM lancamentos WHERE casal_id=? AND tipo='despesa' AND data>=? AND forma IS NOT NULL AND forma NOT IN ('pix','debito','dinheiro','boleto') AND forma NOT LIKE '%conta%' AND forma NOT LIKE '%bito%' AND forma NOT LIKE '%pix%' AND forma NOT LIKE '%dinheiro%' AND forma NOT LIKE '%boleto%'", c.id, D.somarDias(hoje, -40)).n : 0;
         if (nCartao >= 3) { dom.guardarPendencia(m, 'fatura', { itens: a.lancamentos }); partes.push(`Vocês já anotaram ${nCartao} compras no cartão neste período. Se eu lançar a fatura de ${f(fat.valor)}, o gasto conta duas vezes.\n\nLanço mesmo assim? Responda *sim* ou *não*.`); continue; }
-        const r = lancarComContas(m, a.lancamentos, origem); partes.push(r + (a.orig ? `\n${cambio.nota(a.orig)}` : '')); mostraLivre = true;
+        for (const l of a.lancamentos) { const x = (m._trocas || []).find((y) => y.reais === l.valor); if (x && l.tipo !== 'receita') Object.assign(l, { moeda_orig: x.moeda, valor_orig: x.valor, taxa: Math.round(x.taxa * 1e4) / 1e4 }); } const r = lancarComContas(m, a.lancamentos, origem); partes.push(r + (a.orig ? `\n${cambio.nota(a.orig)}` : '')); mostraLivre = true;
         const dica = a.lancamentos.length === 1 && um('SELECT COUNT(DISTINCT lote) n FROM lancamentos WHERE casal_id=? AND membro_id=?', c.id, m.id).n <= 3 && !/responda \*(corrigir|desfazer)/i.test(r) ? `✏️ Errou o valor? Responda _era ${Math.round(a.lancamentos[0].valor / 100) + 15}_. Para mudar outro, mande *editar*.` : ''; if (dica) partes.push(dica); const fogo = hb.marco(c.id); if (fogo) partes.push(fogo);
       } else if (a.tipo === 'pagar_conta') {
         const r = dom.pagarConta(m, a.conta_id, { valor: a.valor, origem }); dom.limparPendencia(m);
@@ -118,8 +122,13 @@ function executar(m, acoes, origem) {
         }
         const quando = k.frequencia === 'semanal' ? `toda ${D.DIAS[k.dia]}`.replace('toda sábado', 'todo sábado').replace('toda domingo', 'todo domingo') : k.frequencia === 'anual' ? `todo ano, dia ${k.dia}` : `todo dia ${k.dia}`;
         partes.push(`${k.tipo === 'receita' ? '💰' : '📌'} *${k.nome}*: ${f(k.valor)}, ${quando}${k.atualizada ? ' (atualizada)' : ''}.${cb}${a.sem_dia ? '\n*Que dia vence?* Usei o dia 10 por enquanto; responda só o dia, como _dia 5_.' : ''}`); if (a.sem_dia) dom.guardarPendencia(m, 'vencimento', { conta_id: k.id, nome: k.nome, mensal: true });
-      } else if (a.tipo === 'criar_meta') {
-        const x = dom.criarMeta(m, a); partes.push(`🎯 Meta criada: *${x.nome}*, ${f(x.alvo)}${x.prazo ? ` até ${D.nomeMes(x.prazo.slice(0, 7))} de ${x.prazo.slice(0, 4)}. São ${f(x.por_semana)} por semana` : ''}.\nQuando separarem algum valor, me diga: _guardei 200_.`);
+      } else if (a.tipo === 'editar_meta' || a.tipo === 'criar_meta') {
+        // o valor gravado tem de ser um dos que a pessoa disse: 5.000,00 nunca vira 50.000
+        const ditos = numerosDoSonho(semAcento(porExtenso(m._texto || '')), c.moeda); if (a.valor && ditos.length && !ditos.includes(a.valor) && !a.conferido) { dom.guardarPendencia(m, 'valor_sonho', { a }); partes.push(`Quero gravar o valor certo. *Quanto custa ${a.nome || 'esse sonho'}?* Responda só o valor, como _5000_.`); continue; }
+        const mesmo = a.tipo === 'criar_meta' ? dom.metas(c.id).find((y) => !y.realizada && semAcento(y.nome) === semAcento(a.nome)) : dom.metas(c.id).find((y) => y.id === a.meta_id); const conta = (x) => (x.prazo && x.falta ? `\n${x.guardado ? `Faltam ${f(x.falta)}. ` : ''}São ${x.meses} ${x.meses === 1 ? 'mês' : 'meses'} até ${D.nomeMes(x.prazo.slice(0, 7))} de ${x.prazo.slice(0, 4)}: *${f(x.por_mes)} por mês*, ou ${f(x.por_semana)} por semana.` : '');
+        if (mesmo) { rodar('UPDATE metas SET alvo=?, prazo=COALESCE(?,prazo) WHERE id=?', a.valor || mesmo.alvo, a.prazo || null, mesmo.id); const x = dom.metas(c.id).find((y) => y.id === mesmo.id); partes.push(`✏️ *${x.nome}* agora é ${f(x.alvo)}${mesmo.alvo !== x.alvo ? ` (antes ${f(mesmo.alvo)})` : ''}.${conta(x)}`); continue; }
+        if (a.tipo === 'editar_meta') { partes.push('Não achei esse sonho. Mande *metas* para ver a lista.'); continue; }
+        const x = dom.criarMeta(m, a); partes.push(`🎯 Meta criada: *${x.nome}*, ${f(x.alvo)}${x.prazo ? ` até ${D.nomeMes(x.prazo.slice(0, 7))} de ${x.prazo.slice(0, 4)}` : ''}.${conta(x)}\nSe o valor não for esse, me diga: _a ${x.nome.split(' ')[0].toLowerCase()} custa ${Math.round(x.alvo / 100) + 500}_.\nQuando separarem algum valor, me diga: _guardei 200_.`);
       } else if (a.tipo === 'guardar') {
         const ms = dom.metas(c.id); const id = a.meta_id || (ms.length === 1 ? ms[0].id : null);
         if (!ms.length) partes.push(`Vocês ainda não têm uma meta. Me diga assim: _juntar 5 mil para viajar até dezembro_.`);
@@ -141,7 +150,8 @@ function executar(m, acoes, origem) {
       } else if (a.tipo === 'combinado') {
         rodar('INSERT INTO combinados(casal_id,semana,texto) VALUES(?,?,?)', c.id, D.segundaDaSemana(hoje), a.texto.slice(0, 300)); partes.push(`🤝 Combinado anotado: _${a.texto}_\nNa reunião eu pergunto se deu certo.`);
       } else if (a.tipo === 'consulta') partes.push(consultar(m, a));
-      else if (a.tipo === 'painel') partes.push(`Seu painel, já com a entrada liberada por 30 minutos (não encaminhe este link):\n${dom.linkPainel(m)}`);
+      else if (a.tipo === 'painel') partes.push(duv.textoPainel(dom.linkPainel(m), a.passo));
+      else if (a.tipo === 'saldo') { const x = sd.salvar(m, a); const r = sd.resumo(c.id); partes.push(`🏦 *${x.nome}*: ${f(x.valor)}${x.antes !== null && x.antes !== x.valor ? ` (antes ${f(x.antes)}, ${x.valor > x.antes ? 'subiu' : 'baixou'} ${f(Math.abs(x.valor - x.antes))})` : ''}. Guardei em *Relatório › O que vocês têm*${dom.parceiro(m) ? ', e os dois veem' : ''}.\nNão soma na renda do mês.${r.itens.length > 1 ? `\n\nAo todo: *${f(r.total)}*${r.dividas ? `. Descontando as dívidas, ${f(r.liquido)}` : ''}.` : ''}`); }
       else if (a.tipo === 'convidar') { if (dom.parceiro(m)) partes.push(textoConvite(m)); else { dom.guardarPendencia(m, 'convite', {}); const link = dom.linkConvite(c); partes.push(`${PERGUNTAS.dupla_numero.split('\n\n')[0]}${link ? `\n\nSe preferir convidar você mesmo, encaminhe este link:\n${link}` : `\n\nSe preferir, peça para a pessoa me mandar: *Entrar ${c.convite}*`}`); } }
       else if (a.tipo === 'simular') partes.push(simular(c, a));
       else if (a.tipo === 'falta_nome') { dom.guardarPendencia(m, 'falta_nome', { valor: a.valor }); partes.push(`${f(a.valor)} de quê? Me diga só o que foi: _mercado_.`); }
@@ -263,6 +273,14 @@ function responderPergunta(m, texto, lido, pend, origem) {
     if (d.outra && /^(outra|outro|e outra|e outro|foi outra|foi outro|outra compra|sao dois|sao duas|foram dois|foram duas|compra nova|nova|novo)$/.test(t)) { dom.restaurar(m, d.antes); dom.limparPendencia(m); const o = d.outra; return vai({ tipo: 'lancar', lancamentos: [{ tipo: o.tipo, valor: o.valor, descricao: o.descricao, categoria: { chave: o.chave }, data: D.hoje(c.fuso), parcelas: 1 }] }).replace(/\nVocê já tinha anotado[^\n]*/, ''); }
     return null;
   }
+  if (tipo === 'valor_sonho') {
+    if (['nao', 'pular'].includes(a0.tipo)) { dom.limparPendencia(m); return 'Certo, não gravei.'; } const ns = numerosDoSonho(semAcento(porExtenso(texto)), c.moeda); if (ns.length !== 1 || t.split(' ').length > 8) return null;
+    dom.limparPendencia(m); return executar(m, [{ ...d.a, valor: ns[0], conferido: true }], origem);
+  }
+  if (tipo === 'renda_arquivo') {
+    if (a0.tipo === 'sim' || /^(sim|e renda|renda|e salario|salario|soma)\b/.test(t)) { dom.limparPendencia(m); return executar(m, [{ tipo: 'lancar', lancamentos: d.itens }], 'texto'); }
+    if (['nao', 'pular'].includes(a0.tipo) || /\b(resgate|transferencia|devolucao|estorno|investimento)\b/.test(t)) { dom.limparPendencia(m); return 'Certo, não somei na renda.'; } return null;
+  }
   if (tipo === 'repetida') {
     const sim = a0.tipo === 'sim' || /^(sim|e o mesmo|e a mesma|mesm[oa]|repetid[oa]|e repetid[oa]|duplicad[oa])\b/.test(t); const nao = ['nao', 'pular'].includes(a0.tipo) || /^(nao|sao diferentes|diferentes?|sao dois|sao duas)\b/.test(t); if (!sim && !nao) return null;
     dom.limparPendencia(m); const s = ent.resolver(m, d.chave, sim); const r = !s ? 'Essa entrada já tinha mudado. Está tudo certo.' : sim ? `Certo, agora ${f(s.valor)} conta uma vez só. Entra no mês: *${f(an.mes(c.id).entradas)}*.` : 'Certo, são diferentes. Deixei as duas.'; const mais = ent.perguntar(m); return `${r}\n\n${mais || fraseLivre(c.id)}`;
@@ -362,6 +380,8 @@ function resumoTexto(m, p) {
 function consultar(m, a) {
   const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); const hoje = D.hoje(c.fuso);
   const p = a.periodo || { nome: 'neste mês', de: hoje.slice(0, 7) + '-01', ate: D.diaDoMes(hoje.slice(0, 7), 31), mes: true };
+  if (a.assunto === 'saldos') return sd.texto(m);
+  if (a.assunto === 'estrangeiro') { const xs = an.lancs(c.id, p.de, p.ate).filter((l) => l.tipo === 'despesa' && l.moeda_orig && l.data <= hoje && (!l.particular || l.membro_id === m.id)); if (!xs.length) return `Nenhum gasto em dólar ou euro ${p.nome}. Quando tiver, mande o extrato ou escreva: _uber 40 dólares, cotação 5,60_.`; return [...new Set(xs.map((l) => l.moeda_orig))].map((mo) => { const ys = xs.filter((l) => l.moeda_orig === mo); const o = ys.reduce((s, l) => s + l.valor_orig, 0); const r = an.soma(ys); return `💱 *Gastos em ${cambio.NOMES[mo]} ${p.nome}*\n${fmt(o, mo)} = *${f(r)}*, a ${f(Math.round((r / o) * 100))} em média\n${ys.slice(0, 10).map((l) => `• ${D.curta(l.data)} ${l.descricao}: ${origDe(l)} = ${f(l.valor)}`).join('\n')}${ys.length > 10 ? `\n• e mais ${ys.length - 10}, no painel` : ''}`; }).join('\n\n'); }
   if (a.assunto === 'comparar') {
     const x = an.comparar(c.id, a.meses[0], a.meses[1]); const vazio = [x.a, x.b].find((l) => !l.n); if (vazio) return `Não há nada anotado em ${vazio.nome} para comparar.`; const dif = x.b.saiu - x.a.saiu; const mud = x.categorias.filter((k) => k.dif).sort((p, q) => Math.abs(q.dif) - Math.abs(p.dif)).slice(0, 4);
     return `📊 *${x.a.nome[0].toUpperCase() + x.a.nome.slice(1)} e ${x.b.nome}*\n\n*Entrou:* ${f(x.a.entrou)} → ${f(x.b.entrou)}\n*Saiu:* ${f(x.a.saiu)} → ${f(x.b.saiu)}\n*Resultado:* ${f(x.a.saldo)} → ${f(x.b.saldo)}\n\n${dif === 0 ? 'Vocês gastaram o mesmo nos dois.' : `Em ${x.b.nome} saíram ${f(Math.abs(dif))} ${dif > 0 ? 'a mais' : 'a menos'}.`}${a.meses[1] === hoje.slice(0, 7) ? ` ${x.b.nome[0].toUpperCase() + x.b.nome.slice(1)} ainda não terminou.` : ''}${mud.length ? `\n\nO que mais mudou:\n${mud.map((k) => `• ${k.nome}: ${f(k.a)} → ${f(k.b)}`).join('\n')}` : ''}`;
@@ -426,7 +446,7 @@ function iniciarReuniao(m) {
 function perguntaCurta(m, d) { const t = perguntaReuniao(m, d).replace(/^Agora, olhar para frente\.\n\n/, ''); const n = t.match(/\*[^*]+\*/g) || [t]; return ['projeto', 'cumprido'].includes(d.passo) ? t : d.passo === 'paz' ? n.pop() : n[0]; }
 /* "viagem" encontra o sonho "Viajar" */
 function acharSonho(t, ms) { const raiz = (w) => w.slice(0, 4).replace(/j$/, 'g'); const ps = t.split(/\s+/).filter((w) => w.length > 3).map(raiz); return acharNome(t, ms) || ms.find((y) => semAcento(y.nome).split(/\s+/).some((w) => w.length > 3 && ps.includes(raiz(w)))) || null; }
-const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao', 'ajustar', 'atualizar_conta', 'encerrar_conta', 'nao_e_gasto', 'saque', 'zerar', 'tirar_limite', 'apagar_sonho', 'apagar_combinado', 'conselho', 'planilha', 'interesse', 'sem_convites']);
+const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao', 'ajustar', 'atualizar_conta', 'encerrar_conta', 'nao_e_gasto', 'saque', 'zerar', 'tirar_limite', 'apagar_sonho', 'apagar_combinado', 'conselho', 'planilha', 'interesse', 'sem_convites', 'saldo', 'editar_meta', 'editar', 'dia_ok', 'lembrete_diario']);
 /* Lê a resposta do passo. Devolve null quando o que foi dito não responde à pergunta. */
 function respostaReuniao(m, d, texto, t, t0) {
   const c = dom.casal(m.casal_id); const aceita = t0 === 'sim' || /^(a |usa a |pode ser a )?sugestao$|^(pode ser|essa|esse|isso|fechado)$/.test(t); const palavras = t.split(/\s+/).length;
@@ -508,12 +528,12 @@ function conselhoTexto(m, comReuniao) {
   if (comReuniao) { const prox = dom.ocorrencias(c.id, D.somarDias(hoje, 1), D.somarDias(hoje, 7), 'despesa').filter((o) => !o.paga); if (prox.length) t.push(`📌 *Vence nos próximos 7 dias:* ${f(an.soma(prox))}\n${prox.slice(0, 5).map((o) => `• ${D.curta(o.data)} ${o.nome}, ${f(o.valor)}`).join('\n')}`); t.push(fraseLivre(c.id), '☕ Está na hora da reunião de vocês. Sentem juntos e um dos dois responde *reunião*. São 30 minutos.'); }
   return t.join('\n\n');
 }
-const semanalTexto = (m) => conselhoTexto(m, true);
+const semanalTexto = (m) => `${conselhoTexto(m, true)}\n\n🖥️ Para ver os gráficos e conferir tudo, mande *painel*.`;
 const linhasSemana = (w, f) => [`Entrou: ${f(w.entrou)}`, `Saiu: ${f(w.saiu)}`, `Gastos variáveis: *${f(w.variaveis)}*${w.limite ? ` de ${f(w.limite)} (${w.dentro ? 'dentro do limite ✅' : 'passou do limite ⚠️'})` : ''}`, w.guardado ? `Guardado: ${f(w.guardado)}` : '', ...w.onde.slice(0, 3).map((k) => `• ${k.nome}: ${f(k.total)}`)].filter(Boolean).join('\n');
 function mensalTexto(m, mes) {
   const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); const r = an.mes(c.id, mes); const s = r.recebido - r.gasto; const ap = r.guardado; const x = an.comparar(c.id, D.somarMeses(mes, -1), mes); const o = cs.oferta(c.id, mes); const mud = x.a.n >= 5 ? x.categorias.filter((k) => Math.abs(k.dif) >= 3000).sort((p, q) => Math.abs(q.dif) - Math.abs(p.dif)).slice(0, 2) : []; const dv = um('SELECT nome, juros FROM dividas WHERE casal_id=? AND quitada=0 AND juros>0 ORDER BY juros DESC LIMIT 1', c.id);
   const fb = s > 0 ? `👏 *O mês fechou no azul.*${mud.length && x.b.saiu < x.a.saiu ? ` Saíram ${f(x.a.saiu - x.b.saiu)} a menos do que em ${x.a.nome}.` : ''}${dv && s - ap > 0 ? ` Antes de guardar, usem a sobra em *${dv.nome}*, que cobra ${String(dv.juros).replace('.', ',')}% ao mês.` : ''}` : s < 0 ? `👀 *Saiu mais do que entrou.* ${mud.filter((k) => k.dif > 0)[0] ? `O que mais subiu foi ${mud.filter((k) => k.dif > 0)[0].nome.toLowerCase()}. ` : ''}Na próxima reunião, escolham uma coisa só para segurar.` : '';
-  return `📅 *${r.nome[0].toUpperCase() + r.nome.slice(1)} fechou*\n\nEntrou: ${f(r.recebido)}\nSaiu: ${f(r.gasto)}\n${s >= 0 ? `Sobrou: *${f(s)}*` : `Faltou: *${f(-s)}*`}${ap ? `\nGuardado para os sonhos: ${f(ap)}` : ''}\n\n*Onde mais foi*\n${r.categorias.slice(0, 5).map((k) => `• ${k.nome}: ${f(k.total)}`).join('\n')}${r.acerto && r.acerto.valor > 100 ? `\n\n👫 ${r.acerto.de} acerta ${f(r.acerto.valor)} com ${r.acerto.para}.` : ''}${mud.length ? `\n\n*Mudou em relação a ${x.a.nome}*\n${mud.map((k) => `• ${k.nome}: ${f(k.a)} → ${f(k.b)}`).join('\n')}` : ''}${fb ? `\n\n${fb}` : ''}${o ? `\n\n${cs.textoOferta(o, f)}` : ''}\n\nMande *planilha* para baixar tudo em Excel ou *painel* para ver na tela.`;
+  return `📅 *${r.nome[0].toUpperCase() + r.nome.slice(1)} fechou*\n\nEntrou: ${f(r.recebido)}\nSaiu: ${f(r.gasto)}\n${s >= 0 ? `Sobrou: *${f(s)}*` : `Faltou: *${f(-s)}*`}${ap ? `\nGuardado para os sonhos: ${f(ap)}` : ''}\n\n*Onde mais foi*\n${r.categorias.slice(0, 5).map((k) => `• ${k.nome}: ${f(k.total)}`).join('\n')}${r.acerto && r.acerto.valor > 100 ? `\n\n👫 ${r.acerto.de} acerta ${f(r.acerto.valor)} com ${r.acerto.para}.` : ''}${mud.length ? `\n\n*Mudou em relação a ${x.a.nome}*\n${mud.map((k) => `• ${k.nome}: ${f(k.a)} → ${f(k.b)}`).join('\n')}` : ''}${fb ? `\n\n${fb}` : ''}${o ? `\n\n${cs.textoOferta(o, f)}` : ''}\n\n${(() => { const z = sd.resumo(c.id); return z.itens.length ? `🏦 O que vocês têm: *${f(z.total)}*${z.dividas ? `, ${f(z.liquido)} descontando as dívidas` : ''}. Se mudou, me mande o valor novo.\n\n` : ''; })()}Mande *planilha* para baixar tudo em Excel ou *painel* para ver na tela.`;
 }
 const AJUDA = () => `Me conte do seu jeito, por texto, áudio ou foto:
 
@@ -525,10 +545,14 @@ const AJUDA = () => `Me conte do seu jeito, por texto, áudio ou foto:
 *Limite:* _limite de restaurante 400_
 *Lembrete:* _me lembra de pagar o IPTU dia 20_ · _lembrete diário às 19h_
 *Extrato ou fatura:* mande o PDF, a foto ou o arquivo
+*Guardado ou investido:* _tenho 15 mil investidos no Nubank_
+*Em dólar:* _uber 40 dólares, cotação 5,60_
 
 *Perguntar:* quanto podemos gastar? · resumo da semana · quanto entrou em agosto? · compara agosto com este mês · contas · metas · parcelas · quem pagou · *conselho* · dicas · *planilha*
 *Limite da semana:* _limite da semana 500_
-*Para os dois:* reunião · pergunta da semana · nota de paz 8 · combinados · nosso ano · 7 dias · convidar · painel
+*Para os dois:* reunião · pergunta da semana · nota de paz 8 · combinados · nosso ano · 7 dias · convidar
+*Ver na tela:* mande *painel* e eu envio o link
+*Dúvida:* pergunte, como em _posso mandar a fatura do cartão?_
 
 *Mudar o que já anotou:* _era 45_ · _o mercado foi 95_ · _soma mais 20 no mercado_ · _tira 10_ · _troca por gasolina 100_ · _isso é entrada_ · _foi ontem_ · _apaga o uber_ · _desfazer_`;
 
@@ -553,7 +577,7 @@ async function responder(m, { texto = '', midia = null, tipo = 'texto', canal = 
       if (!ia.ligada()) { guardar('[áudio]'); registrar('erro', 'IA', 'Chegou um áudio, mas a chave da IA não está configurada.'); return sair('Ainda não consigo ouvir áudios por aqui. Me mande por texto: _mercado 85_.'); }
       dito = await ia.transcrever(midia.buffer, midia.mime, c.id, midia.segundos); if (!dito) { guardar('[áudio sem fala]'); return sair('Não consegui ouvir esse áudio. Pode mandar de novo ou escrever?'); }
     } else if (midia) {
-      const nome = String(midia.nome || '').toLowerCase(); guardar(`[${tipo}]${texto ? ' ' + texto : ''}`);
+      m._texto = texto || ''; const nome = String(midia.nome || '').toLowerCase(); guardar(`[${tipo}]${texto ? ' ' + texto : ''}`);
       let itens = null;
       if (/\.ofx$/.test(nome) || /ofx/.test(midia.mime)) itens = imp.lerOFX(midia.buffer.toString('latin1'), ctx);
       else if (/\.csv$/.test(nome) || /csv/.test(midia.mime)) itens = imp.lerCSV(midia.buffer.toString('utf8'), ctx);
@@ -564,8 +588,14 @@ async function responder(m, { texto = '', midia = null, tipo = 'texto', canal = 
         const q = acoes.find((a) => a.tipo === 'perguntar'); if (q) dom.guardarPendencia(m, 'duvida_ia', { texto: `[arquivo] ${texto || ''}`.slice(0, 500), pergunta: q.resposta });
       } else return sair('Esse tipo de arquivo eu não consigo ler. Mande foto, PDF, OFX ou CSV.');
       if (!acoes.length) return sair('Não achei valores nesse arquivo. Se for um cupom, tente uma foto mais de perto e com luz.');
-      const lanc = acoes.filter((a) => a.tipo === 'lancar').flatMap((a) => a.lancamentos);
-      if (lanc.length > 1) return sair(proporImportacao(m, lanc));
+      // compra que só mostra o dólar: entra pela cotação do dia
+      let semCotacao = 0; for (const a of acoes) if (a.lancamentos) { for (const l of a.lancamentos) if (l.sem_taxa) { const g = c.moeda === 'BRL' ? await cambio.taxa(l.moeda_orig) : null; if (g) { l.taxa = g.reais; l.valor = Math.round(l.valor_orig * g.reais); l.estimado = true; } else semCotacao += 1; delete l.sem_taxa; } a.lancamentos = a.lancamentos.filter((l) => l.valor); }
+      acoes = acoes.filter((a) => a.tipo !== 'lancar' || a.lancamentos.length); if (!acoes.length && semCotacao) return sair('Achei compras em dólar, mas sem o valor em reais, e não consegui a cotação agora. Me diga quanto foi cobrado: _uber 40 dólares, deu 224 reais_.');
+      // dinheiro que entrou no extrato não é renda até a pessoa dizer
+      const lanc = acoes.filter((a) => a.tipo === 'lancar').flatMap((a) => a.lancamentos); const disse = /\b(salario|renda|receb\w+|ganh\w+|entrada|comissao|freela|proventos)\b/.test(semAcento(texto)); const g = lanc.filter((l) => l.tipo === 'despesa'); const e = lanc.filter((l) => l.tipo === 'receita');
+      if (lanc.length > 1 && (!disse || g.length)) return sair(proporImportacao(m, g, e));
+      if (lanc.length > 1) return sair(proporImportacao(m, lanc, []));
+      if (!disse) { const kr = acoes.filter((a) => a.tipo === 'criar_conta' && a.tipo_conta === 'receita'); const itens = [...e, ...kr.map((k) => ({ tipo: 'receita', valor: k.valor, descricao: k.nome, categoria: k.categoria, data: ctx.hoje, parcelas: 1 }))]; if (itens.length && acoes.every((a) => kr.includes(a) || a.tipo === 'lancar')) { dom.guardarPendencia(m, 'renda_arquivo', { itens }); return sair(`Vi ${itens.length === 1 ? 'uma entrada' : 'entradas'} de ${lista(itens.map((l) => `*${fmt(l.valor, c.moeda)}* (${l.descricao})`))}. *É renda?* Responda *sim* para somar no mês. Se for resgate, transferência ou devolução, responda *não*.`); } }
       return sair(executar(m, acoes, origem) + (m.etapa && m.etapa !== 'inicio' ? seguir(m) : ''));
     }
     if (tipo === 'audio' || !midia) guardar(dito);
@@ -576,17 +606,22 @@ async function responder(m, { texto = '', midia = null, tipo = 'texto', canal = 
     registrar('erro', 'conversa', e.message); return sair('Tive um problema para entender agora. Pode mandar de novo em um minuto, ou por texto simples: _mercado 85_?');
   }
 }
-function proporImportacao(m, lanc) {
+function proporImportacao(m, lanc, entradas = []) {
   const c = dom.casal(m.casal_id); const f = (v) => fmt(v, c.moeda); const usados = new Map();
+  const naoSomei = entradas.length ? `💰 Vi ${entradas.length === 1 ? '1 entrada' : `${entradas.length} entradas`} (${f(an.soma(entradas))}) e *não somei na renda*, porque pode ser resgate, transferência ou devolução. Se alguma for renda, me diga: _recebi 300 de comissão_.\n` : '';
   const novos = lanc.filter((l) => { const k = `${l.data}|${l.valor}|${l.tipo}`; const ja = um('SELECT COUNT(*) n FROM lancamentos WHERE casal_id=? AND data=? AND valor=? AND tipo=?', c.id, l.data, l.valor, l.tipo).n; const n = usados.get(k) || 0; usados.set(k, n + 1); return n >= ja; });
-  const jaEstavam = lanc.length - novos.length; const entre = novos.filter((l) => ent.entreOsDois(c.id, l) && (l.tipo === 'receita' || !l.categoria || l.categoria.chave === 'outros')); const forem = entre.length ? `Deixei de fora ${entre.length === 1 ? '1 transferência' : `${entre.length} transferências`} entre vocês (${f(an.soma(entre))}), porque o dinheiro só mudou de conta.\n` : ''; entre.forEach((l) => novos.splice(novos.indexOf(l), 1));
-  if (!novos.length) return `Li ${lanc.length} lançamentos e não há nada novo para anotar.${forem ? `\n${forem.trim()}` : ''}`;
+  const jaEstavam = lanc.length - novos.length;
+  // pagar a fatura e aplicar dinheiro saem da conta, mas não são gasto novo: contar os dois dobraria
+  const tira = (re) => { const xs = novos.filter((l) => l.tipo === 'despesa' && re.test(semAcento(l.descricao))); xs.forEach((l) => novos.splice(novos.indexOf(l), 1)); return xs; }; const fat = tira(/\b(fatura|pagamento (de |do )?cartao|pgto cartao)\b/); const apl = tira(/\b(aplicacao|aplic|cdb|rdb|tesouro direto|poupanca|investimento)\b/);
+  const deFora = `${fat.length ? `💳 Deixei de fora o pagamento da fatura (${f(an.soma(fat))}), para não contar as compras duas vezes. Mande também a fatura do cartão e eu anoto compra por compra.\n` : ''}${apl.length ? `🏦 Deixei de fora ${f(an.soma(apl))} aplicados em investimento: o dinheiro continua sendo de vocês.\n` : ''}`; const entre = novos.filter((l) => ent.entreOsDois(c.id, l) && (l.tipo === 'receita' || !l.categoria || l.categoria.chave === 'outros')); const forem = entre.length ? `Deixei de fora ${entre.length === 1 ? '1 transferência' : `${entre.length} transferências`} entre vocês (${f(an.soma(entre))}), porque o dinheiro só mudou de conta.\n` : ''; entre.forEach((l) => novos.splice(novos.indexOf(l), 1));
+  if (!novos.length) return `Li ${lanc.length} lançamentos e não há nada novo para anotar.${forem || naoSomei || deFora ? `\n${(forem + deFora + naoSomei).trim()}` : ''}`.replace('Li 0 lançamentos e não', 'Não');
   dom.guardarPendencia(m, 'importar', { lancamentos: novos }); const g = novos.filter((l) => l.tipo === 'despesa'); const e = novos.filter((l) => l.tipo === 'receita');
-  return `Achei *${novos.length} lançamentos* novos${jaEstavam ? ` (${jaEstavam} já estavam anotados)` : ''}:\n${g.length ? `Gastos: ${f(an.soma(g))} em ${g.length}\n` : ''}${e.length ? `Entradas: ${f(an.soma(e))} em ${e.length}\n` : ''}${forem}\n${novos.slice(0, 5).map((l) => `• ${D.curta(l.data)} ${l.descricao}, ${f(l.valor)}`).join('\n')}${novos.length > 5 ? '\n• …' : ''}\n\nPosso anotar tudo? Responda *sim* ou *não*.`;
+  return `Achei *${novos.length} lançamentos* novos${jaEstavam ? ` (${jaEstavam} já estavam anotados)` : ''}:\n${g.length ? `Gastos: ${f(an.soma(g))} em ${g.length}\n` : ''}${e.length ? `Entradas: ${f(an.soma(e))} em ${e.length}\n` : ''}${forem}${deFora}${naoSomei}\n${novos.slice(0, 8).map((l) => `• ${D.curta(l.data)} ${l.descricao}, ${f(l.valor)}${l.moeda_orig ? ` (${origDe(l)}${l.estimado ? ', cotação do dia' : ''})` : ''}`).join('\n')}${novos.length > 8 ? `\n• e mais ${novos.length - 8}` : ''}\n\nPosso anotar tudo? Responda *sim* ou *não*.`;
 }
 
 async function conversar(m, texto, ctx, origem) {
   m._texto = texto; m._trocas = [];
+  if (m.etapa !== 'inicio') { const r = duv.achar(texto); if (r) return r + (m.etapa ? retomar(m) : ''); } // dúvida sobre o serviço: responde antes de procurar valores
   if (m.etapa !== 'inicio' && cambio.tem(texto) && /\d|\b(cem|cento|\w+entos|mil|\w+enta|vinte|trinta|dez)\b/.test(semAcento(texto))) {
     const r = await cambio.converter(texto, ctx.casal.moeda);
     if (r.falta) { dom.guardarPendencia(m, 'cambio', { texto: texto.slice(0, 500) }); return `Não consegui a cotação do ${cambio.NOMES[r.falta.moeda]} agora. *Quanto dão ${fmt(r.falta.valor, r.falta.moeda)} em reais?* Responda só o valor, como _2100_.`; }
@@ -610,7 +645,7 @@ async function conversarEmReais(m, texto, ctx, origem) {
   if (pend && pend.tipo === 'reuniao' && Date.now() - pend.dados.inicio < 6 * 3600e3) return seguirReuniao(m, texto, ctx, lido0, pend, origem);
   if (pend && pend.tipo === 'fatura') { if (primeiro === 'sim' || /^(lancar|lanca)/.test(semAcento(texto))) { dom.limparPendencia(m); return executar(m, [{ tipo: 'lancar', lancamentos: pend.dados.itens, confirmada: true }], origem); } if (primeiro === 'nao') { dom.limparPendencia(m); return 'Certo, a fatura não entrou como gasto. As compras já estão anotadas uma a uma. Se pagou juros, multa ou anuidade, me diga só esse valor.'; } }
   const recente = pend && Date.now() - Date.parse(pend.criado.replace(' ', 'T') + 'Z') < (pend.tipo === 'ultimo' ? 24 : 2) * 3600e3;
-  if (recente) { const r = responderPergunta(m, texto, lido0, pend, origem); if (r && r.refazer) { dom.limparPendencia(m); m._texto = r.refazer; return conversarEmReais(m, r.refazer, ctx, origem); } if (r) return r + seguir(m); if (['qual', 'corrigindo', 'nao_gasto', 'saque', 'classificar', 'confirmar', 'zerar', 'interesse', 'repetida'].includes(pend.tipo)) dom.limparPendencia(m); }
+  if (recente) { const r = responderPergunta(m, texto, lido0, pend, origem); if (r && r.refazer) { dom.limparPendencia(m); m._texto = r.refazer; return conversarEmReais(m, r.refazer, ctx, origem); } if (r) return r + seguir(m); if (['qual', 'corrigindo', 'nao_gasto', 'saque', 'classificar', 'confirmar', 'zerar', 'interesse', 'repetida', 'valor_sonho', 'renda_arquivo'].includes(pend.tipo)) dom.limparPendencia(m); }
   if (pend && pend.tipo === 'falta_valor') { const v = semAcento(texto).match(/^(?:foi|foram|deu|era|e|custou|uns|de)?\s*((?:r\$\s*)?\d[\d.,]*(?:\s*mil)?)(?:\s*reais)?[.!]?$/); if (v) { dom.limparPendencia(m); return executar(m, [{ tipo: 'lancar', lancamentos: [{ tipo: 'despesa', valor: lerNumero(v[1], c.moeda), descricao: pend.dados.nome, categoria: pend.dados.categoria, data: ctx.hoje, parcelas: 1 }] }], origem) + (m.etapa ? retomar(m) : ''); } }
   // completa "50 reais" + "mercado" ou "gasolina" + "100"
   const vale = pend && Date.now() - Date.parse(pend.criado.replace(' ', 'T') + 'Z') < 30 * 60000;
@@ -691,7 +726,7 @@ function perguntar(m) { return `Voltando: ${pergunta(base(m.etapa))}`; }
 /* Falou de outra coisa: repete a pergunta no máximo duas vezes e depois deixa a pessoa em paz */
 function retomar(m) {
   if (!m.etapa) return ''; const e = base(m.etapa); const n = vezes(m.etapa) + 1;
-  if (dom.pendencia(m) && /^(vencimento|falta_|igual|duvida_ia|cambio|classificar|confirmar|qual|repetida)/.test(dom.pendencia(m).tipo)) return ''; // já há uma pergunta no ar
+  if (dom.pendencia(m) && /^(vencimento|falta_|igual|duvida_ia|cambio|classificar|confirmar|qual|repetida|valor_sonho|renda_arquivo|importar)/.test(dom.pendencia(m).tipo)) return ''; // já há uma pergunta no ar
   if (n > 2 && /^dupla/.test(e)) return `\n\n${irPara(m, 'renda')}`;
   if (n > 2) { rodar('UPDATE membros SET etapa=NULL WHERE id=?', m.id); m.etapa = null; return `\n\nDepois, quando quiser, me conte ${e === 'renda' ? 'quanto entra por mês' : /^dupla/.test(e) ? 'se divide as contas com alguém' : e === 'maisrenda' ? 'se tem outra renda' : e === 'contas' ? 'as contas fixas' : e === 'dizimo' ? 'se separam o dízimo' : 'o sonho de vocês'}.`; }
   rodar('UPDATE membros SET etapa=? WHERE id=?', `${e}:${n}`, m.id); m.etapa = `${e}:${n}`; return `\n\n${perguntar(m)}`;

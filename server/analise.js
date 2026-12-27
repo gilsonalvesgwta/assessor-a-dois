@@ -4,11 +4,13 @@ const { fmt } = require('./dinheiro');
 const D = require('./datas');
 const dom = require('./dominio');
 
-const lancs = (casalId, de, ate) => todos('SELECT l.*, c.nome categoria, c.icone, c.chave, c.essencial, c.variavel, m.nome membro, m.lugar FROM lancamentos l LEFT JOIN categorias c ON c.id=l.categoria_id LEFT JOIN membros m ON m.id=l.membro_id WHERE l.casal_id=? AND l.data BETWEEN ? AND ? ORDER BY l.data DESC, l.id DESC', casalId, de, ate);
+const lancs = (casalId, de, ate) => todos('SELECT l.*, c.nome categoria, c.icone, c.chave, c.essencial, c.variavel, m.nome membro, m.lugar FROM lancamentos l LEFT JOIN categorias c ON c.id=l.categoria_id LEFT JOIN membros m ON m.id=l.membro_id WHERE l.casal_id=? AND l.fora=0 AND l.data BETWEEN ? AND ? ORDER BY l.data DESC, l.id DESC', casalId, de, ate);
 const maius = (s) => s[0].toUpperCase() + s.slice(1);
 const soma = (xs, f = (x) => x.valor) => xs.reduce((a, x) => a + f(x), 0);
 
 /* Agrupa por categoria. Particular vira um grupo só, igual para os dois. */
+/* Sonho que pede mais de um quarto do que entra: o valor pode ter sido anotado errado */
+const metaPesada = (x, entradas) => !!(x && x.por_mes && x.falta && entradas > 0 && x.por_mes > entradas * 0.25);
 function porCategoria(xs) {
   const g = new Map();
   for (const l of xs) {
@@ -63,7 +65,7 @@ function ritmo(casalId) {
 function historico(casalId, n = 6) {
   const c = dom.casal(casalId); const atual = D.hoje(c.fuso).slice(0, 7); const r = [];
   for (let i = n - 1; i >= 0; i--) {
-    const m = D.somarMeses(atual, -i); const s = um("SELECT COALESCE(SUM(CASE WHEN tipo='receita' THEN valor END),0) e, COALESCE(SUM(CASE WHEN tipo='despesa' THEN valor END),0) s, COUNT(*) n FROM lancamentos WHERE casal_id=? AND data BETWEEN ? AND ?", casalId, m + '-01', i === 0 ? D.hoje(c.fuso) : D.diaDoMes(m, 31));
+    const m = D.somarMeses(atual, -i); const s = um("SELECT COALESCE(SUM(CASE WHEN tipo='receita' THEN valor END),0) e, COALESCE(SUM(CASE WHEN tipo='despesa' THEN valor END),0) s, COUNT(*) n FROM lancamentos WHERE casal_id=? AND fora=0 AND data BETWEEN ? AND ?", casalId, m + '-01', i === 0 ? D.hoje(c.fuso) : D.diaDoMes(m, 31));
     r.push({ mes: m, nome: D.nomeMes(m), entradas: s.e, saidas: s.s, saldo: s.e - s.s, n: s.n });
   }
   return r;
@@ -106,7 +108,7 @@ function dicas(casalId) {
     add('montanha', 60, 'Um mês sobra, no outro falta', varia ? `Nos últimos ${h.length} meses, o menor valor que entrou foi ${f(Math.min(...ent))}. Planejar as contas por esse valor evita o aperto; o que vier a mais vira reserva.` : `${maius(ruins[ruins.length - 1].nome)} passou ${f(-ruins[ruins.length - 1].saldo)} do que entrou. Guardar um pouco nos meses que sobram cobre os que apertam.`, 'onda');
   }
   const ms = dom.metas(casalId);
-  for (const x of ms) if (x.por_mes && x.falta) { const g = um('SELECT COALESCE(SUM(valor),0) t FROM aportes WHERE meta_id=? AND data>=?', x.id, m.mes + '-01').t; if (g < x.por_mes) add('meta' + x.id, 50, `${x.nome}: ${x.pct}% guardado`, `Para chegar em ${D.nomeMes(x.prazo.slice(0, 7))} de ${x.prazo.slice(0, 4)}, são ${f(x.por_mes)} por mês. ${g ? `Neste mês foram ${f(g)}.` : 'Neste mês ainda não guardaram.'}`, 'metas'); }
+  for (const x of ms) if (x.por_mes && x.falta) { const g = um('SELECT COALESCE(SUM(valor),0) t FROM aportes WHERE meta_id=? AND data>=?', x.id, m.mes + '-01').t; if (g < x.por_mes) add('meta' + x.id, 50, metaPesada(x, m.entradas) ? `Confiram o valor: ${x.nome} está com ${f(x.alvo)}` : `${x.nome}: ${f(x.guardado)} de ${f(x.alvo)}`, metaPesada(x, m.entradas) ? `Com esse valor seriam ${f(x.por_mes)} por mês até ${D.nomeMes(x.prazo.slice(0, 7))} de ${x.prazo.slice(0, 4)}, mais de um quarto do que entra. Se estiver errado, corrijam em Sonhos ou me digam: a ${x.nome.split(' ')[0].toLowerCase()} custa 5 mil.` : `Faltam ${f(x.falta)} e ${x.meses === 1 ? 'só este mês' : `${x.meses} meses`} até ${D.nomeMes(x.prazo.slice(0, 7))} de ${x.prazo.slice(0, 4)}: ${f(x.por_mes)} por mês. ${g ? `Neste mês foram ${f(g)}.` : 'Neste mês ainda não guardaram.'}`, 'metas'); }
   if (!ms.length && m.total_lancamentos >= 5) { const fixas = soma(todos("SELECT valor FROM contas WHERE casal_id=? AND ativa=1 AND tipo='despesa' AND frequencia='mensal'", casalId)); if (fixas) add('reserva', 35, 'Comecem pela reserva', `As contas fixas de vocês somam ${f(fixas)} por mês. Uma reserva de 3 meses seria ${f(fixas * 3)}; dá para começar com pouco.`, 'metas'); }
   const bons = historico(casalId, 4).slice(0, 3).filter((x) => x.n >= 5);
   if (bons.length >= 2 && bons.slice(-2).every((x) => x.saldo > 0)) { const med = Math.round(soma(bons.slice(-2), (x) => x.saldo) / 2); add('sobra', 38, `Sobraram em média ${f(med)} por mês`, 'Vocês fecharam os dois últimos meses no azul. Já é hora de decidir juntos para onde esse dinheiro vai.', 'patrimonio'); }
@@ -135,4 +137,4 @@ function comparar(casalId, a, b, ate = 31) {
   const x = lado(a); const y = lado(b); const junta = (k) => { const m = new Map(); for (const [i, l] of [x, y].entries()) for (const c of l[k]) { if (!m.has(c.nome)) m.set(c.nome, { nome: c.nome, icone: c.icone, a: 0, b: 0 }); m.get(c.nome)[i ? 'b' : 'a'] = c.total; } return [...m.values()].map((c) => ({ ...c, dif: c.b - c.a })).sort((p, q) => Math.max(q.a, q.b) - Math.max(p.a, p.b)); };
   const categorias = junta('cats'); const fontes = junta('fontes'); delete x.cats; delete y.cats; delete x.fontes; delete y.fontes; return { a: x, b: y, categorias, fontes };
 }
-module.exports = { comparar, ritmo, lancs, soma, porCategoria, mes, historico, parcelas, dicas, pauta, acerto };
+module.exports = { metaPesada, comparar, ritmo, lancs, soma, porCategoria, mes, historico, parcelas, dicas, pauta, acerto };

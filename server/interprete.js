@@ -148,7 +148,7 @@ function interpretar(texto, ctx) {
   if (/^(parar?|desliga|desligar|cancela|cancelar|sem|tira|tirar|nao quero( mais)?)( o| os| com os| com o)? lembretes?( diarios?| da noite| de todo dia)?$/.test(so)) return ok({ tipo: 'lembrete_diario', ligar: false });
   if (/^(ligar?|liga|ativar?|quero|voltar?)( o| os| com os| com o)? lembretes?( diarios?| da noite| de todo dia)?$/.test(so)) return ok({ tipo: 'lembrete_diario', ligar: true });
   if (/\b(lembr\w+|avis\w+|notifica\w*)\b/.test(t) && /\b(todo dia|todos os dias|diari\w+|toda noite)\b/.test(t)) { const hr = lerHora(t.replace(/\bdiario (?=\d)/, 'diario as ')); const resto = (hr ? t.replace(hr[1], ' ') : t).replace(/\b(lembr\w+|avis\w+|notifica\w*|todo dia|todos os dias|diari\w+|toda noite|me|mim|manda|quero|um|uma|o|a|de|da|do|que|pra|para|eu|as|os|muda|mudar|coloca|marca|noite|manha|tarde|gastos?|anot\w+|lanc\w+|registr\w+|no|na|em|e|meus|minhas|despesas|contas)\b/g, ' ').replace(/[^a-z]/g, ''); if (!resto) return ok({ tipo: 'lembrete_diario', ligar: true, hora: hr ? +hr[0].slice(0, 2) : null }); if (/^(me )?(lembr|avis)/.test(t)) return ok({ tipo: 'conversar', resposta: 'Todo dia, eu só lembro de anotar os gastos. Para outra coisa, me diga uma data: _me lembra de pagar o IPTU dia 20 às 9h_.' }); }
-  if (/^(painel|link|link do painel|abrir painel|acessar|acesso|entrar|site|meu painel|manda o link|dashboard)$/.test(so)) return ok({ tipo: 'painel' });
+  { const pp = require('./duvidas').pedePainel(original); if (pp) return ok({ tipo: 'painel', passo: pp.passo }); }
   if (/^(planilha|minha planilha|nossa planilha|a planilha|excel|(me )?(manda|envia|quero|baixar|gerar|ver) (a |minha |nossa |o )?(planilha|excel)( atualizada)?|planilha atualizada|exportar)$/.test(so)) return ok({ tipo: 'planilha' });
   if (/^((me )?(da|de|quero|preciso de) (um |uns )?(conselhos?|feedback)|conselhos?|conselho da semana|feedback|feedback da semana|como (fomos|foi|estamos indo)( n?a?esta| na| a)? semana|como foi (a |nossa |a nossa )?semana|relatorio da semana)$/.test(so)) return ok({ tipo: 'conselho' });
   if (/^((nos )?topo|topamos|aceito|aceitamos|bora|combinado|fechado|vamos nessa|topo sim)$/.test(so)) return ok({ tipo: 'topo' });
@@ -184,6 +184,13 @@ function interpretar(texto, ctx) {
     if (data && txt && data >= hoje) return ok({ tipo: 'lembrete', texto: txt, data, hora: hr ? hr[0] : '09:00' });
     return { acoes: [], certeza: null };
   }
+  // mudar o valor de um sonho que já existe
+  if ((ctx.metas || []).length && !/\b(guardei|guardamos|separei|gastei|paguei|comprei|custou|recebi)\b/.test(t)) {
+    const x = acharNome(t, ctx.metas) || (/\b(sonho|meta)\b/.test(t) && ctx.metas.length === 1 ? ctx.metas[0] : null);
+    if (x && !(ctx.recentes || []).some((r) => temTermo(t, semAcento(r.descricao)) && r.minutos <= 60) && (/\b(custa|vai custar|custam|vai dar|fica em|sai por|agora e|na verdade|nao (e|sao)|valor (certo|correto)?|errad\w+|corrig\w+|corrij\w+|muda\w*|altera\w*|troca\w*|atualiza\w*|ajusta\w*)\b/.test(t) || /^(o |a )?(sonho|meta)\b.*\b(e|sao|de)\b/.test(t))) {
+      const ns = numerosDoSonho(t.replace(/\b(e )?nao (?:e |sao |de )?(?:r\$ ?)?\d[\d.,]*(?: ?mil| ?k)?\b/, ' '), moeda); const v = ns[ns.length - 1]; const prazo = prazoDoSonho(t, hoje); if (v || prazo) return ok({ tipo: 'editar_meta', meta_id: x.id, valor: v || null, prazo: prazo ? prazo.data : null });
+    }
+  }
   // fala de algo já anotado: corrigir, somar, tirar, trocar, apagar
   if ((m = t.match(new RegExp(`^(?:entrou|entraram|teve|tinha|foi|foram|deu|veio|passou|gastei|paguei|era|eram)\\s+(?:mais )?(${NUM})${SUFIXO} a mais(?: (?:no|na|nesse|nessa|em|do|da) ?(.*))?$`)))) { const rs = ctx.recentes || []; const x = m[2] && acharNome(m[2], rs.map((r) => ({ id: r.id, nome: r.descricao }))); if (rs.length && (!m[2] || x)) return ok({ tipo: 'ajustar', op: 'somar', valor: lerNumero(m[1].replace(/r\$|us\$|\$/g, ''), moeda), ...(x ? { nome: semAcento(x.nome) } : {}) }); }
   if (/\d.*\s(na verdade|na real|alias)$/.test(t) && (ctx.recentes || []).length) { const r = interpretar(original.replace(/,?\s+(na verdade|na real|ali[áa]s)[.!]?$/i, '').replace(/^/, 'na verdade '), ctx); if (r.acoes[0] && ['ajustar', 'corrigir'].includes(r.acoes[0].tipo)) return r; }
@@ -208,20 +215,30 @@ function interpretar(texto, ctx) {
     if (n && c) return ok({ tipo: 'limite', categoria: c, valor: lerNumero(n[0], moeda) });
     if (!n) return ok({ tipo: 'consulta', assunto: 'limites' });
   }
+  // quanto tem guardado ou investido: é saldo, não é renda
+  if (/^(patrimonio|meu patrimonio|nosso patrimonio|saldos?|meus saldos|nossos saldos|investimentos|meus investimentos|nossos investimentos|o que (nos |a gente )?(temos|tem)|quanto (eu |nos |a gente )?(temos|tenho|tem) (guardado|investido|no banco|na conta|em conta|aplicado|no total|ao todo)( .*)?)$/.test(so)) return ok({ tipo: 'consulta', assunto: 'saldos' });
+  { const nx = t.match(new RegExp(NUM, 'g')) || []; const guardei = '(investid[oa]s?|aplicad[oa]s?|guardad[oa]s?|parad[oa]s?|na conta|em conta|no banco|na poupanca|n[oa] cdb|em cdb|no tesouro|na caixinha|em investimentos?|em acoes|na corretora)'; let s;
+    if (nx.length === 1 && !acharNome(t, ctx.metas) && ((s = t.match(new RegExp(`^(?:eu |hoje |ja |nos |a gente )*(?:tenho|temos|tem|estou com|to com|estamos com)\\s+(?:uns |cerca de |hoje )*(${NUM})${SUFIXO}\\s+${guardei}\\b\\s*(.*)$`))) || (s = t.match(new RegExp(`^(?:o |meu |nosso )*(saldo|investimentos?)\\s+(?:d[aoe]|n[ao]|em)?\\s*([a-z][a-z\\s]*?)?\\s*(?:e |eh |esta |esta em |ta |ta em |de |agora e |agora |em |:|= )*(${NUM})${SUFIXO}$`))))) {
+      const saldo = /^(saldo|investimento)/.test(s[1]); const v = lerNumero(String(saldo ? s[3] : s[1]).replace(/r\$|us\$|\$/g, ''), moeda); const onde = String((saldo ? s[2] : s[3]) || '').replace(/^(n[ao]|d[aoe]|em|pel[ao])\s+/, '').replace(/^banco (?!do |da )/, '').replace(/\s+(e|esta|ta|agora)$/, '').replace(/[^a-z0-9\s]/g, '').trim(); const inv = saldo ? /^inv/.test(s[1]) : !/conta|banco/.test(s[2]); const tipo = !saldo && /poupanca|cdb|tesouro|caixinha|acoes/.test(s[2]) ? capital(recuperarAcentos(s[2].replace(/^(na|no|em) /, ''), original)) : inv ? 'Investimentos' : 'Conta';
+      if (v) return ok({ tipo: 'saldo', nome: `${tipo}${onde ? ` ${onde.split(' ').slice(0, 3).map((p) => capital(recuperarAcentos(p, original))).join(' ')}` : ''}`, valor: v });
+    } }
+  if (/\b(quanto|total|gastos?|compras?)\b.*\b(dolar|dolares|euro|euros)\b/.test(t) && !/\d/.test(t) && !/\b(custa|esta|ta|vale|cotacao)\b/.test(t)) return ok({ tipo: 'consulta', assunto: 'estrangeiro' });
   // guardar em meta
   if ((m = t.match(new RegExp(`^(?:guardei|guardamos|guardar|guarda|poupei|juntei|juntamos|depositei|separei|separamos|coloquei|investi)\\s*(${NUM})${SUFIXO}(.*)$`)))) {
     const v = lerNumero(m[1], moeda); const meta = acharNome(m[2], ctx.metas);
     if (v && (meta || !/^coloquei|^depositei|^investi/.test(t))) return ok({ tipo: 'guardar', valor: v, meta_id: meta ? meta.id : null });
   }
+  // "viagem para o Fazzenda Park, 5 mil até outubro": com data à frente e sem verbo no passado, é sonho
+  if (/\b(viagem|viajar|ferias|lua de mel|passeio)\b/.test(t) && prazoDoSonho(t, hoje) && numerosDoSonho(t, moeda).length === 1 && !/\b(gastei|gastamos|paguei|pagamos|comprei|compramos|foi|custou|deu|parcel\w+|\d+x|vence|dia \d+|juntar|guardar|economizar|meta|sonho|recebi)\b/.test(t)) { if (/\b(ate|20\d{2})\b/.test(t)) return interpretar(`quero juntar ${original}`, ctx); return ok({ tipo: 'conversar', resposta: 'Isso você *já gastou* ou *quer juntar*?\n\nSe já gastou: _gastei 5000 na viagem_.\nSe é para juntar: _juntar 5000 para a viagem até outubro_.' }); }
   // nova meta
   if ((m = t.match(new RegExp(`^(?:quero juntar|queremos juntar|vamos juntar|juntar|quero economizar|economizar|nova meta|criar meta|meta|quero guardar|queremos guardar|nosso sonho e|meu sonho e|sonho)\\b:?\\s*(.*)$`)))) {
-    const n = m[1].match(new RegExp(`(${NUM})${SUFIXO}`));
+    const px = prazoDoSonho(m[1], hoje); const semPrazo = px ? m[1].replace(px.trecho, ' ') : m[1]; const n = semPrazo.match(new RegExp(`(${NUM})${SUFIXO}`));
     if (n) {
-      const v = lerNumero(n[1], moeda); let resto = m[1].replace(n[0], ' '); let prazo = null; let p;
-      if ((p = resto.match(/\b(?:ate|para|em|pra)\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?: de (\d{4}))?/))) {
+      const v = lerNumero(n[1], moeda); let resto = semPrazo.replace(n[0], ' ').replace(/\b(custos?|valor|preco|total|no|na) de\b/g, ' ').replace(/\b(que )?(custa|vai custar|custam)\b/g, ' '); let prazo = px ? px.data : null; let p;
+      if (!prazo && (p = resto.match(/\b(?:ate|para|em|pra)\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?: de (\d{4}))?/))) {
         const i = D.MESES.map(semAcento).indexOf(p[1]) + 1; let a = p[2] ? +p[2] : +hoje.slice(0, 4); if (!p[2] && i <= +hoje.slice(5, 7)) a++;
         prazo = D.diaDoMes(`${a}-${String(i).padStart(2, '0')}`, 31); resto = resto.replace(p[0], ' ');
-      } else if ((p = resto.match(/\bem (\d{1,2}) (meses|mes|anos|ano)\b/))) { prazo = D.somarMesesData(hoje, +p[1] * (/ano/.test(p[2]) ? 12 : 1)); resto = resto.replace(p[0], ' '); }
+      } else if (!prazo && (p = resto.match(/\bem (\d{1,2}) (meses|mes|anos|ano)\b/))) { prazo = D.somarMesesData(hoje, +p[1] * (/ano/.test(p[2]) ? 12 : 1)); resto = resto.replace(p[0], ' '); }
       let nome = resto.replace(/[^a-z0-9ç\s]/g, ' ').replace(/\s+/g, ' ').trim(); for (let i = 0; i < 3; i++) nome = nome.replace(/^(de|do|da|para|pra|pro|a|o|um|uma|nossa|nosso|minha|meu|com)\s+/, '').replace(/\s+(de|com|em|ate|para|pra)$/, '');
       if (v) return ok({ tipo: 'criar_meta', nome: capital(recuperarAcentos(nome, original)) || 'Nosso sonho', valor: v, prazo });
     } else if (/^metas?$/.test(so)) return ok({ tipo: 'consulta', assunto: 'metas' });
@@ -325,6 +342,14 @@ function fonteDaRenda(trecho) {
   const ini = m.index + m[0].length; const resto = t.slice(ini); const fim = resto.search(/\s*(?:[,.;(]|\b(?:como|todo|toda|no dia|dia|por mes|por semana|que|onde|recebo|ganho|e)\b|\d)/); const nome = trecho.slice(ini, fim < 0 ? undefined : ini + fim).trim().split(/\s+/).slice(0, 4).join(' ');
   return nome.length > 1 ? capital(nome.slice(0, 40)) : null;
 }
+/* "até outubro de 2027", "em outubro/2027", "10/2027", "outubro" → último dia do mês */
+function prazoDoSonho(t, hoje) {
+  const meses = D.MESES.map(semAcento).join('|'); let p = t.match(new RegExp(`\\b(?:(?:ate|para|em|pra|no mes de|por volta de)\\s+)?(${meses})(?:\\s*(?:de |do ano de |/)\\s*(20\\d{2}))?\\b`)); let i; let a;
+  if (p) { i = D.MESES.map(semAcento).indexOf(p[1]) + 1; a = p[2] ? +p[2] : null; } else if ((p = t.match(/\b(?:(?:ate|para|em|pra)\s+)?(0?[1-9]|1[0-2])\s?\/\s?(20\d{2})\b/))) { i = +p[1]; a = +p[2]; } else return null;
+  if (!a) a = +hoje.slice(0, 4) + (i <= +hoje.slice(5, 7) ? 1 : 0); const data = D.diaDoMes(`${a}-${String(i).padStart(2, '0')}`, 31); return data > hoje ? { data, trecho: p[0] } : null;
+}
+/* Os valores ditos, sem contar datas */
+function numerosDoSonho(t, moeda) { const px = t.replace(/\b(0?[1-9]|1[0-2])\s?\/\s?20\d{2}\b/g, ' ').replace(/\b(de|em|ate|para) 20\d{2}\b/g, ' ').replace(/\bdia \d{1,2}\b/g, ' ').replace(/\b\d{1,3} (meses|mes|anos|ano|semanas|dias|pessoas|vezes)\b/g, ' '); return (px.match(new RegExp(NUM, 'g')) || []).map((n) => lerNumero(n.replace(/r\$|us\$|\$/g, ''), moeda)).filter(Boolean); }
 function lerContaFixa(trecho, ctx) {
   let t = semAcento(trecho); let m; let frequencia = 'mensal'; let dia = null;
   if ((m = t.match(/\btoda (segunda|terca|quarta|quinta|sexta|sabado|domingo)(-feira| feira)?\b/))) { frequencia = 'semanal'; dia = D.DIAS.map(semAcento).indexOf(m[1]); t = t.replace(m[0], ' '); }
@@ -342,4 +367,4 @@ function categoriaPorNome(txt, ctx) {
   for (const c of CATEGORIAS) if (temTermo(t, semAcento(c.nome)) || temTermo(t, c.chave.replace('_', ' '))) return { chave: c.chave };
   return reconhecer(t, 'despesa', ctx) || null;
 }
-module.exports = { FORMAS, A_PAGAR, A_RECEBER, interpretar, separar, acharNome, categoriaPorNome, periodo, lerData };
+module.exports = { numerosDoSonho, FORMAS, A_PAGAR, A_RECEBER, interpretar, separar, acharNome, categoriaPorNome, periodo, lerData };

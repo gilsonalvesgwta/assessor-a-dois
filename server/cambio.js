@@ -7,7 +7,7 @@ const rede = { fetch: (...a) => fetch(...a) }; // trocável nos testes
 const NOMES = { USD: 'dólar', EUR: 'euro' };
 const NUM = String.raw`\d[\d.,]*\d(?:\s*mil\b|k\b)?|\d(?:\s*mil\b|k\b)?`;
 const DEPOIS = String.raw`(?:d[óo]lar(?:es)?|usd|us\$|euros?|eur|€)`;
-const RE = new RegExp(String.raw`(?:(us\$|usd|€|eur)\s*(${NUM})|(${NUM})\s*(${DEPOIS})(?![\p{L}]))(?:\s*(?:\(?\s*(?:com |o |d[óo]lar |euro |cota[çc][ãa]o )*(?:a|por|de)\s*(?:r\$\s*)?(\d{1,2}[.,]\d{1,4})(?:\s*reais)?\)?))?`, 'giu');
+const RE = new RegExp(String.raw`(?:(us\$|usd|€|eur)\s*(${NUM})|(${NUM})\s*(${DEPOIS})(?![\p{L}]))(?:\s*,?\s*(?:e\s+|que\s+)?(?:deu|deram|saiu|sa[íi]ram|ficou|cobrou|cobraram|virou|=)\s*(?:por |em |a )?(?:r\$\s*)?(${NUM})(?:\s*reais)?|\s*,?\s*(?:\(?\s*(?:(?:com |na |o |a |d[óo]lar |euro |cota[çc][ãa]o )*(?:a|por|de|cota[çc][ãa]o)\s*)(?:r\$\s*)?(\d{1,2}[.,]\d{1,4})(?:\s*reais)?\)?))?`, 'giu');
 const qual = (s) => (/^(€|eur)/i.test(s) ? 'EUR' : 'USD');
 const tem = (texto) => /us\$|€|\b(dolar(es)?|usd|euros?|eur)\b/.test(semAcento(texto));
 
@@ -28,9 +28,9 @@ async function converter(texto, moedaCasal) {
   const t = require('./ajustes').porExtenso(texto); const trocas = []; let falta = null; let r = ''; let i = 0;
   for (const m of t.matchAll(RE)) {
     const moeda = qual(m[1] || m[4]); const valor = lerNumero(m[2] || m[3], 'USD'); if (!valor) continue;
-    const dita = m[5] ? Number(m[5].replace(',', '.')) : 0; const g = dita > 0.5 ? { reais: dita } : await taxa(moeda);
+    const cobrado = m[5] ? lerNumero(m[5], 'BRL') : 0; const dita = cobrado ? cobrado / valor : m[6] ? Number(m[6].replace(',', '.')) : 0; const g = dita > 0.5 ? { reais: dita } : await taxa(moeda);
     if (!g) { falta = falta || { moeda, valor }; continue; }
-    const reais = Math.round(valor * g.reais); trocas.push({ moeda, valor, reais, taxa: g.reais, data: g.data || null, dita: !!dita });
+    const reais = cobrado || Math.round(valor * g.reais); trocas.push({ moeda, valor, reais, taxa: g.reais, data: g.data || null, dita: !!dita });
     r += `${t.slice(i, m.index)}${(reais / 100).toFixed(2).replace('.', ',')} reais`; i = m.index + m[0].length;
   }
   return falta ? { texto, trocas: [], falta } : trocas.length ? { texto: r + t.slice(i), trocas } : nada;
@@ -48,4 +48,4 @@ async function atualizar() {
     try { const g = await buscar(moeda); if (g) for (const k of todos('SELECT id, valor, valor_orig FROM contas WHERE moeda_orig=? AND ativa=1', moeda)) { const v = Math.round(k.valor_orig * g.reais); if (v !== k.valor) rodar('UPDATE contas SET valor=?, cambio_em=? WHERE id=?', v, `${g.data} ${g.reais}`, k.id); } } catch (e) { registrar('erro', 'câmbio', e.message); }
   }
 }
-module.exports = { tem, converter, comReais, nota, atualizar, buscar, rede, NOMES };
+module.exports = { taxa, tem, converter, comReais, nota, atualizar, buscar, rede, NOMES };
