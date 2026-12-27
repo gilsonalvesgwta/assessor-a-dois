@@ -40,29 +40,29 @@ function rodada() {
   for (const { id } of embaralhar(todos("SELECT id FROM casais WHERE status='ativo'"))) { if (espalhar.ligado && canais.cheia()) break; try { doCasal(id); } catch (e) { registrar('erro', 'avisos', `casal ${id}: ${e.message}`); } }
 }
 function doCasal(id) {
-  const c = dom.casal(id); if (!dom.acessoAtivo(c)) return; const p = D.partes(c.fuso); const hoje = p.data; const f = (v) => fmt(v, c.moeda); const a = c.avisos; const ms = dom.membros(id).filter((m) => m.telefone || m.email);
+  const c = dom.casal(id); if (!dom.acessoAtivo(c)) return; const p = D.partes(c.fuso); const hoje = p.data; const f = (v) => fmt(v, c.moeda); const a = c.avisos; const ms = dom.membros(id).filter((m) => (m.telefone || m.email) && !m.silenciado); if (!ms.length) return; const calado = new Set(ms.filter((m) => hb.ritmoDe(hb.silencio(m).dias) > 1).map((m) => m.id)); const pode = new Map(ms.map((m) => [m.id, m.lembretes ? hb.hojeRecebe(m) : null]));
   // de manhã: contas, quanto dá para gastar e uma dica, tudo numa mensagem só, para cada pessoa com WhatsApp
   if (p.h >= a.hora && p.h < a.hora + 4) {
     const o = !a.contas ? [] : dom.ocorrencias(id, D.somarDias(hoje, -1), D.somarDias(hoje, 10), 'despesa').filter((x) => !x.paga && (x.data === hoje || x.data === D.somarDias(hoje, -1) || (x.avisar > 0 && x.data === D.somarDias(hoje, x.avisar))));
     const t = (m) => (o.length ? hb.contas(m, o, hoje, f) : '');
     const dono = o.length && o.every((x) => x.membro_id && x.membro_id === o[0].membro_id) ? o[0].membro_id : null;
-    for (const m of ms) { const bom = a.manha && m.lembretes; const dele = !dono || dono === m.id ? t(m) : ''; if ((bom || dele) && naVez(m, 'manha', p, a.hora) && umaVez(`manha:${m.id}:${hoje}`)) avisar(m, bom ? hb.manha(m, dele) : dele); }
+    for (const m of ms) { const bom = a.manha && m.lembretes === 1 && pode.get(m.id) === 'normal'; const dele = !dono || dono === m.id ? t(m) : ''; if ((bom || dele) && naVez(m, 'manha', p, a.hora) && umaVez(`manha:${m.id}:${hoje}`)) avisar(m, bom ? hb.manha(m, dele) : dele); }
   }
   const ja = (chave) => um('SELECT 1 FROM avisos_enviados WHERE chave=?', chave); // chave antiga, por casal
   const temUso = () => um('SELECT 1 FROM lancamentos WHERE casal_id=? AND data>=? LIMIT 1', id, D.somarDias(hoje, -7));
-  if (a.semanal && D.diaSemana(hoje) === c.reuniao_dia && p.h >= c.reuniao_hora && p.h < c.reuniao_hora + 3 && !ja(`semana:${id}:${hoje}`) && temUso()) for (const m of ms) if (naVez(m, 'semana', p, c.reuniao_hora) && umaVez(`semana-m:${m.id}:${hoje}`)) avisar(m, hb.abertura(m, hoje) + as.semanalTexto(m), 'A semana de vocês');
+  if (a.semanal && D.diaSemana(hoje) === c.reuniao_dia && p.h >= c.reuniao_hora && p.h < c.reuniao_hora + 3 && !ja(`semana:${id}:${hoje}`) && temUso()) for (const m of ms) if (!calado.has(m.id) && naVez(m, 'semana', p, c.reuniao_hora) && umaVez(`semana-m:${m.id}:${hoje}`)) avisar(m, hb.abertura(m, hoje) + as.semanalTexto(m), 'A semana de vocês');
   if (a.mensal && +hoje.slice(8) === 1 && p.h >= 9 && p.h < 21) { const mes = D.somarMeses(hoje.slice(0, 7), -1); if (!ja(`mes:${id}:${mes}`) && um('SELECT 1 FROM lancamentos WHERE casal_id=? AND data LIKE ? LIMIT 1', id, mes + '%')) for (const m of ms) if (naVez(m, 'mes', p, 9, 180) && umaVez(`mes-m:${m.id}:${mes}`)) avisar(m, hb.abertura(m, hoje) + as.mensalTexto(m, mes), `O fechamento de ${D.nomeMes(mes)}`); }
-  if (c.fe && c.jornada_inicio && p.h >= 7 && p.h < 11) { const n = D.diferenca(c.jornada_inicio, hoje) + 1; if (n >= 2 && n <= 7) for (const m of ms) if (naVez(m, 'jornada', p, 7) && umaVez(`jornada:${m.id}:${n}`)) avisar(m, hb.abertura(m, hoje) + as.textoDia(m, n)); }
+  if (c.fe && c.jornada_inicio && p.h >= 7 && p.h < 11) { const n = D.diferenca(c.jornada_inicio, hoje) + 1; if (n >= 2 && n <= 7) for (const m of ms) if (!calado.has(m.id) && naVez(m, 'jornada', p, 7) && umaVez(`jornada:${m.id}:${n}`)) avisar(m, hb.abertura(m, hoje) + as.textoDia(m, n)); }
   // à noite: todos os cadastrados com acesso ativo, mesmo quem ainda não terminou as primeiras perguntas
   if (a.diario && p.h >= a.hora_diario && p.h < Math.min(24, a.hora_diario + 3)) for (const m of ms) {
     if (!m.telefone || !m.lembretes || !naVez(m, 'noite', p, a.hora_diario) || um("SELECT 1 FROM mensagens WHERE membro_id=? AND direcao='entrada' AND criado>=datetime('now','-3 minutes')", m.id)) continue; // no meio de uma conversa: espera
-    if (umaVez(`noite:${m.id}:${hoje}`)) lembrar(m);
+    const tom = pode.get(m.id); if (!tom) continue;
+    if (umaVez(`noite:${m.id}:${hoje}`)) { if (tom === 'pergunta' && m.etapa !== 'inicio') { umaVez(`toque:${m.id}:${hoje}`); avisar(m, hb.pergunta(m)); } else { if (tom === 'pergunta') umaVez(`toque:${m.id}:${hoje}`); lembrar(m); } }
   }
   // quem tinha dinheiro de extrato somado na renda fica sabendo da mudança, uma vez
   if (p.h >= 9 && p.h < 21) for (const m of ms) if (m.telefone && um("SELECT 1 FROM lancamentos WHERE casal_id=? AND fora=1 AND data>=? LIMIT 1", id, hoje.slice(0, 7) + '-01') && naVez(m, 'mudou', p, 9, 180) && umaVez(`mudou-entradas:${m.id}`)) { const t = ent.avisoDaMudanca(m); if (t) avisar(m, t); }
   // o que parece contado duas vezes nas entradas: pergunta uma vez só
-  if (p.h >= 10 && p.h < 18) { const s = ent.suspeitas(id)[0]; const m = s && ms.find((x) => x.telefone && x.lembretes && !x.etapa && !dom.pendencia(x)); if (m && naVez(m, 'rep', p, 10, 180) && umaVez(`rep:${id}:${s.chave}`)) avisar(m, hb.abertura(m, hoje) + ent.perguntar(m)); }
-  if (a.incentivo && !a.diario && p.h >= 19 && p.h < 22) { const u = um('SELECT MAX(criado) c FROM lancamentos WHERE casal_id=?', id).c; const m = ms[0]; if (m && u && u < agoraSql(-3 * 86400) && u > agoraSql(-10 * 86400) && naVez(m, 'incentivo', p, 19) && umaVez(`incentivo:${id}:${u.slice(0, 10)}`)) avisar(m, hb.sumiu(m, hoje)); }
+  if (p.h >= 10 && p.h < 18) { const s = ent.suspeitas(id)[0]; const m = s && ms.find((x) => x.telefone && pode.get(x.id) === 'normal' && !x.etapa && !dom.pendencia(x)); if (m && naVez(m, 'rep', p, 10, 180) && umaVez(`rep:${id}:${s.chave}`)) avisar(m, hb.abertura(m, hoje) + ent.perguntar(m)); }
   if (c.acesso_ate && c.origem === 'teste' && D.diferenca(hoje, c.acesso_ate) === 1 && p.h >= 10 && p.h < 21 && cfg('link_venda') && !ja(`fimteste:${id}`)) for (const m of ms) if (naVez(m, 'fimteste', p, 10, 180) && umaVez(`fimteste-m:${m.id}`)) avisar(m, hb.fimTeste(m, hoje, cfg('link_venda')));
 }
 /* Quem nunca conversou recebe a apresentação; os outros, o lembrete do dia */

@@ -3,7 +3,7 @@ process.env.DATA_DIR = ':memory:'; process.env.APP_SECRET = 'segredo-de-teste-be
 const { test } = require('node:test'); const a = require('node:assert/strict'); const D = require('../server/datas'); let agora = Date.parse('2027-01-14T10:59:00Z'); D.relogio.agora = () => new Date(agora);
 const { um, todos, rodar, gravarCfg } = require('../server/db'); const dom = require('../server/dominio'); const canais = require('../server/canais'); const ag = require('../server/agendador'); const hb = require('../server/habito');
 const N = 60; const pessoas = []; for (let i = 0; i < N / 2; i++) { const c = dom.criarCasal({ nome: 'Ana', telefone: `4199944${String(i).padStart(4, '0')}` }); dom.entrarNoCasal(c.convite, `4198844${String(i).padStart(4, '0')}`, 'Beto'); rodar('UPDATE membros SET etapa=NULL WHERE casal_id=?', c.id); pessoas.push(...dom.membros(c.id)); }
-gravarCfg('canal', 'evolution'); ag.espalhar.ligado = true; Object.assign(canais.ritmo, { ligado: true, agora: () => agora });
+rodar("UPDATE membros SET ultima_entrada='2027-03-01 00:00:00'"); gravarCfg('canal', 'evolution'); ag.espalhar.ligado = true; Object.assign(canais.ritmo, { ligado: true, agora: () => agora });
 /* anda no relógio de 5 em 5 segundos, sem rede */
 function simular(ate) { const saidas = []; let prox = agora; while (agora < ate) { if (agora >= prox) { ag.rodada(); prox += 30000; } for (;;) { const { x } = canais.proximo(); if (!x) break; rodar("UPDATE fila SET situacao='enviada' WHERE id=?", x.id); saidas.push({ t: agora, membro: x.membro_id, texto: x.texto, p: x.prioridade }); if (x.prioridade) canais.marcarRitmo(true); } agora += 5000; } return saidas; }
 
@@ -16,6 +16,7 @@ test('faixa: até 1 hora com pouca gente, cresce com muita, nunca passa das 23h'
 test('quem está conversando é respondido na hora, mesmo com avisos na espera', () => { canais.ritmo.livre = agora + 60000; canais.enfileirar(pessoas[0], 'aviso', null, 2); canais.enfileirar(pessoas[1], 'resposta'); a.equal(canais.proximo().x.texto, 'resposta'); rodar("UPDATE fila SET situacao='enviada' WHERE texto='resposta'"); a.equal(canais.proximo().x, undefined); a.ok(canais.proximo().espera > 0); agora += 61000; a.equal(canais.proximo().x.texto, 'aviso'); rodar("UPDATE fila SET situacao='enviada'"); });
 test('três falhas seguidas param os avisos por 10 minutos', () => { canais.ritmo.falhas = 0; for (let i = 0; i < 3; i++) canais.marcarRitmo(false); a.ok(canais.ritmo.livre - agora >= 600000); canais.marcarRitmo(true); a.ok(canais.ritmo.livre - agora < 300000); });
 test('o texto muda de um dia para o outro e mantém o que importa', () => {
+  rodar('UPDATE membros SET ultima_entrada=NULL');
   const m = dom.membro(pessoas[0].id); const antes = agora; for (const f of [hb.noite, hb.manha]) { let ult = ''; const vistos = new Set(); for (let i = 1; i <= 14; i++) { agora = Date.parse('2027-02-01T22:00:00Z') + i * 864e5; const t = f(m); a.notEqual(t, ult); ult = t; vistos.add(t); a.doesNotMatch(t, /undefined|NaN|\[object/); if (f === hb.noite) a.match(t, /\*(nada hoje|só isso)\*/); a.match(t, /parar lembretes/); } a.ok(vistos.size >= 13); } agora = antes;
   rodar("UPDATE membros SET ultima_entrada=datetime('now') WHERE id=?", m.id); a.doesNotMatch(hb.noite(dom.membro(m.id)), /parar lembretes/);
 });

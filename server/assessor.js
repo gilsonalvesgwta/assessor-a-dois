@@ -160,7 +160,8 @@ function executar(m, acoes, origem) {
       else if (METODO[a.tipo]) partes.push(METODO[a.tipo](m, a, c, f));
       else if (a.tipo === 'conversar' || a.tipo === 'perguntar') partes.push(a.resposta);
       else if (a.tipo === 'dia_ok') partes.push(hb.fechar(m));
-      else if (a.tipo === 'lembrete_diario') { rodar('UPDATE membros SET lembretes=? WHERE id=?', a.ligar ? 1 : 0, m.id); const av = { ...c.avisos, ...(a.ligar ? { diario: true } : {}) }; if (a.ligar && a.hora !== null && a.hora !== undefined) av.hora_diario = Math.min(22, Math.max(6, a.hora)); rodar('UPDATE casais SET avisos=? WHERE id=?', JSON.stringify(av), c.id); partes.push(a.ligar ? `⏰ Combinado. Todo dia, entre ${av.hora_diario}h e ${av.hora_diario + 1}h, eu lembro você de anotar. Para mudar: _lembrete diário às 21h_. Para parar: _parar lembretes_.` : 'Certo, parei as mensagens de todo dia para você: o bom dia e o lembrete da noite. Os avisos de contas continuam. Para voltar, me diga: _lembrete diário às 19h_.'); }
+      else if (a.tipo === 'avisos') partes.push(hb.escolher(m, a.opcao));
+      else if (a.tipo === 'lembrete_diario') { if (a.ligar) rodar('UPDATE membros SET lembretes=1, silenciado=0 WHERE id=?', m.id); else rodar('UPDATE membros SET lembretes=0 WHERE id=?', m.id); const av = { ...c.avisos, ...(a.ligar ? { diario: true } : {}) }; if (a.ligar && a.hora !== null && a.hora !== undefined) av.hora_diario = Math.min(22, Math.max(6, a.hora)); rodar('UPDATE casais SET avisos=? WHERE id=?', JSON.stringify(av), c.id); partes.push(a.ligar ? `⏰ Combinado. Todo dia, entre ${av.hora_diario}h e ${av.hora_diario + 1}h, eu lembro você de anotar. Para mudar: _lembrete diário às 21h_. Para parar: _parar lembretes_.` : 'Certo, parei as mensagens de todo dia para você: o bom dia e o lembrete da noite. Os avisos de contas e os resumos continuam; para parar tudo, mande *parar avisos*. Para voltar, me diga: _lembrete diário às 19h_.'); }
       else if (a.tipo === 'ajuda') partes.push(AJUDA());
       else if (a.tipo === 'saudacao') partes.push(`Oi, ${m.nome}! ${fraseLivre(c.id)}\n\nMe conte um gasto ou mande *ajuda* para ver o que eu faço.`);
       else if (a.tipo === 'agradecimento') partes.push('Conta comigo. 💚');
@@ -446,7 +447,7 @@ function iniciarReuniao(m) {
 function perguntaCurta(m, d) { const t = perguntaReuniao(m, d).replace(/^Agora, olhar para frente\.\n\n/, ''); const n = t.match(/\*[^*]+\*/g) || [t]; return ['projeto', 'cumprido'].includes(d.passo) ? t : d.passo === 'paz' ? n.pop() : n[0]; }
 /* "viagem" encontra o sonho "Viajar" */
 function acharSonho(t, ms) { const raiz = (w) => w.slice(0, 4).replace(/j$/, 'g'); const ps = t.split(/\s+/).filter((w) => w.length > 3).map(raiz); return acharNome(t, ms) || ms.find((y) => semAcento(y.nome).split(/\s+/).some((w) => w.length > 3 && ps.includes(raiz(w)))) || null; }
-const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao', 'ajustar', 'atualizar_conta', 'encerrar_conta', 'nao_e_gasto', 'saque', 'zerar', 'tirar_limite', 'apagar_sonho', 'apagar_combinado', 'conselho', 'planilha', 'interesse', 'sem_convites', 'saldo', 'editar_meta', 'editar', 'dia_ok', 'lembrete_diario']);
+const COMANDOS = new Set(['lancar', 'pagar_conta', 'criar_conta', 'criar_meta', 'guardar', 'consulta', 'painel', 'ajuda', 'desfazer', 'convidar', 'lembrete', 'corrigir', 'simular', 'limite', 'limite_semana', 'projeto_semana', 'marcar_reuniao', 'nota_paz', 'combinado', 'jornada', 'feito', 'acordos', 'dizimo', 'primicia', 'pergunta', 'nosso_ano', 'situacao', 'reuniao', 'ajustar', 'atualizar_conta', 'encerrar_conta', 'nao_e_gasto', 'saque', 'zerar', 'tirar_limite', 'apagar_sonho', 'apagar_combinado', 'conselho', 'planilha', 'interesse', 'sem_convites', 'saldo', 'editar_meta', 'editar', 'dia_ok', 'lembrete_diario', 'avisos']);
 /* Lê a resposta do passo. Devolve null quando o que foi dito não responde à pergunta. */
 function respostaReuniao(m, d, texto, t, t0) {
   const c = dom.casal(m.casal_id); const aceita = t0 === 'sim' || /^(a |usa a |pode ser a )?sugestao$|^(pode ser|essa|esse|isso|fechado)$/.test(t); const palavras = t.split(/\s+/).length;
@@ -634,6 +635,12 @@ async function conversarEmReais(m, texto, ctx, origem) {
   if (m.etapa === 'inicio') return comecar(m);
   const pend = dom.pendencia(m); const lido0 = interpretar(texto, ctx); if (ctx.citado) lido0.acoes.forEach((a) => { if (a.tipo === 'ajustar' && !a.nome && !a.de) a.citado = ctx.citado; }); const primeiro = lido0.acoes[0] && lido0.acoes[0].tipo;
   if (primeiro === 'situacao' && lido0.acoes[0].perigo) return executar(m, lido0.acoes, origem); // segurança vem antes de qualquer pergunta
+  // resposta a "quer continuar recebendo?", mesmo dias depois. Se falou de outra coisa, segue a conversa
+  if (pend && pend.tipo === 'avisos') {
+    dom.limparPendencia(m); const t = semAcento(texto).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(); const n = t.replace(/\bum\b/, '1').replace(/\bdois\b/, '2').replace(/\btres\b/, '3').match(/^(?:opcao |numero |a |o )*([123])$/);
+    const op = n ? +n[1] : primeiro === 'avisos' ? lido0.acoes[0].opcao : /^(so |apenas |somente |pode ser |prefiro )*(uma vez |1 vez )?(por semana|na semana|semanal|semanalmente)$/.test(t) ? 2 : /^(nao|n|nao quero|nao quero mais|nao obrigad[oa]|nao precisa|(nao )?pode parar|prefiro parar|prefiro que pare|para|parar)( por favor| obrigad[oa])?$/.test(t) ? 3 : primeiro === 'sim' || /^(sim )?(quero|quero sim|quero continuar|quero continuar recebendo|continue|continua|continuar|pode continuar|todo dia|todos os dias|claro|por favor)( sim| por favor| obrigad[oa])?$/.test(t) ? 1 : 0;
+    if (op) return hb.escolher(m, op) + (m.etapa ? retomar(m) : '');
+  }
   // "nada hoje" responde ao lembrete da noite, mesmo no meio das primeiras perguntas
   if (m.etapa && primeiro === 'dia_ok' && (/\b(hoje|gast\w+)\b/.test(semAcento(texto)) || hb.ultimaFoiLembrete(m))) return hb.fechar(m) + retomar(m);
   { const r = await chamarPessoa(m, texto, lido0, pend); if (r) return r; }

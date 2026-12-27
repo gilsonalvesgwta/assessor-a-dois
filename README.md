@@ -49,6 +49,8 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 - Os avisos saem um de cada vez, com intervalo sorteado em torno de `aviso_intervalo` (40 s, em **/admin → WhatsApp**) e uma pausa maior a cada 12 a 20 mensagens. Respostas a quem conversa saem na hora.
 - Três falhas seguidas param os avisos por 10 minutos e ficam registradas.
 - Os textos giram por partes, por pessoa e por dia (`server/habito.js`). Quem está há 5 dias sem escrever vê como parar.
+- Quem não escreve há 7 dias recebe a cada 3 dias; depois de 21 dias, a cada 7; de 45, a cada 15; de 90, a cada 30. Nesses dias a mensagem explica a mudança e pergunta: todo dia, uma vez por semana ou parar. Voltou a escrever, volta ao normal.
+- `parar avisos` desliga todos os avisos daquela pessoa; `parar lembretes`, só os de todo dia; `uma vez por semana` e `voltar avisos` mudam a escolha. Avisos de contas a vencer continuam até a pessoa pedir para parar.
 
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
