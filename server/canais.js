@@ -76,25 +76,46 @@ async function temWhatsapp(tel) {
   if (cfg('canal') !== 'evolution') return null;
   try { const r = await evo(`/chat/whatsappNumbers/${inst()}`, { numbers: [tel] }); const x = Array.isArray(r) ? r[0] : null; return x && typeof x.exists === 'boolean' ? x.exists : null; } catch (e) { registrar('erro', 'WhatsApp', `Não conferiu o número: ${e.message}`); return null; }
 }
-function enfileirar(membro, texto, telefone) {
+/* prioridade 0: resposta a quem está conversando, sai na hora. 1: lembrete com hora marcada e convite. 2: avisos automáticos */
+function enfileirar(membro, texto, telefone, prioridade = 0) {
   const tel = telefone || (membro && membro.telefone); if (!tel || !texto) return;
-  rodar('INSERT INTO fila(membro_id,telefone,texto) VALUES(?,?,?)', membro ? membro.id : null, tel, texto); setImmediate(processarFila);
+  rodar('INSERT INTO fila(membro_id,telefone,texto,prioridade) VALUES(?,?,?,?)', membro ? membro.id : null, tel, texto, prioridade); setImmediate(processarFila);
 }
-let ocupado = false;
+/* Ritmo dos avisos: um de cada vez, com intervalo sorteado e uma pausa maior de tempos em tempos. As respostas nunca esperam por eles. */
+const ritmo = { ligado: !process.env.SILENCIO, agora: () => Date.now(), livre: 0, livre1: 0, seguidos: 0, falhas: 0, pausaEm: 15 };
+const entre = (a, b) => a + Math.random() * (b - a);
+const intervalo = () => Math.min(300, Math.max(20, +cfg('aviso_intervalo') || 40));
+function marcarRitmo(ok) {
+  if (!ritmo.ligado) return; const t = ritmo.agora(); const oficial = cfg('canal') === 'meta'; const s = intervalo();
+  ritmo.falhas = ok ? 0 : ritmo.falhas + 1; ritmo.seguidos += 1; let espera = oficial ? entre(1, 3) : entre(s * 0.6, s * 1.5);
+  if (!oficial && ritmo.seguidos >= ritmo.pausaEm) { ritmo.seguidos = 0; ritmo.pausaEm = Math.round(entre(12, 20)); espera += entre(90, 210); }
+  if (ritmo.falhas >= 3) { espera = 600; if (ritmo.falhas === 3) registrar('erro', 'WhatsApp', 'Três avisos seguidos falharam. Parei os avisos por 10 minutos; confira se o número está conectado.'); }
+  ritmo.livre = t + espera * 1000; ritmo.livre1 = t + (ritmo.falhas >= 3 ? 600 : oficial ? 1 : entre(8, 20)) * 1000;
+}
+function proximo() {
+  const pega = (p) => um("SELECT * FROM fila WHERE situacao='fila' AND proxima<=datetime('now') AND prioridade=? ORDER BY id LIMIT 1", p); const x = pega(0); if (x) return { x };
+  const t = ritmo.agora(); const a = pega(1); if (a && t >= ritmo.livre1) return { x: a }; const b = pega(2); if (b && !a && t >= ritmo.livre) return { x: b };
+  return { espera: a ? ritmo.livre1 - t : b ? ritmo.livre - t : 0 };
+}
+let ocupado = false; let relogio = null;
 async function processarFila() {
   if (ocupado) return; ocupado = true;
   try {
     for (;;) {
-      const x = um("SELECT * FROM fila WHERE situacao='fila' AND proxima<=datetime('now') ORDER BY id LIMIT 1"); if (!x) break;
-      const m = x.membro_id ? um('SELECT * FROM membros WHERE id=?', x.membro_id) : null;
+      const { x, espera } = proximo();
+      if (!x) { if (espera > 0) { clearTimeout(relogio); relogio = setTimeout(processarFila, Math.min(espera + 50, 60000)); relogio.unref(); } break; }
+      const m = x.membro_id ? um('SELECT * FROM membros WHERE id=?', x.membro_id) : null; let ok = true;
       try { await enviarAgora(x.telefone, x.texto, m); rodar("UPDATE fila SET situacao='enviada', texto='', erro=NULL WHERE id=?", x.id); }
-      catch (e) { const n = x.tentativas + 1; const fim = n >= 5; rodar('UPDATE fila SET tentativas=?, situacao=?, erro=?, proxima=? WHERE id=?', n, fim ? 'falhou' : 'fila', e.message.slice(0, 300), agoraSql([10, 60, 300, 1200][n - 1] || 0), x.id); if (n === 1 || fim) registrar('erro', 'WhatsApp', `Envio falhou (tentativa ${n}): ${e.message}`); }
-      if (cfg('canal') === 'evolution') await new Promise((ok) => setTimeout(ok, process.env.SILENCIO ? 0 : 700 + Math.random() * 900));
+      catch (e) { ok = false; const n = x.tentativas + 1; const fim = n >= 5; rodar('UPDATE fila SET tentativas=?, situacao=?, erro=?, proxima=? WHERE id=?', n, fim ? 'falhou' : 'fila', e.message.slice(0, 300), agoraSql([10, 60, 300, 1200][n - 1] || 0), x.id); if (n === 1 || fim) registrar('erro', 'WhatsApp', `Envio falhou (tentativa ${n}): ${e.message}`); }
+      if (x.prioridade) marcarRitmo(ok);
+      if (cfg('canal') === 'evolution') await new Promise((pronto) => setTimeout(pronto, process.env.SILENCIO ? 0 : 700 + Math.random() * 900));
     }
   } finally { ocupado = false; }
 }
+/* Avisos ainda não tentados: com três na espera, os próximos nem são escritos, e o texto sai sempre com os números do momento */
+const cheia = () => um("SELECT COUNT(*) n FROM fila WHERE situacao='fila' AND prioridade=2 AND tentativas=0").n >= 3;
 async function tratar(mensagens) {
   const { receber } = require('./assessor');
   for (const msg of mensagens) receber(msg).then((r) => { if (r && r.texto) enfileirar(r.membro || null, r.texto, r.telefone); }).catch((e) => registrar('erro', 'conversa', e.stack || e.message));
 }
-module.exports = { temWhatsapp, rede, conectarEvolution, situacao, lerEvolution, lerMeta, assinaturaMeta, tokenVerificacao, segredoEvolution, enviarAgora, enfileirar, processarFila, tratar };
+module.exports = { ritmo, proximo, marcarRitmo, intervalo, cheia, temWhatsapp, rede, conectarEvolution, situacao, lerEvolution, lerMeta, assinaturaMeta, tokenVerificacao, segredoEvolution, enviarAgora, enfileirar, processarFila, tratar };

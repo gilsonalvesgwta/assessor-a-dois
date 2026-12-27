@@ -43,6 +43,13 @@ O material do produto está dentro do sistema, com as mesmas contas da planilha:
 - **Sonhos:** o valor gravado tem de ser um dos que a pessoa disse; se não for, o assessor pergunta. Para mudar: `a viagem custa 5000`.
 - **Dúvidas:** `server/duvidas.js` responde no WhatsApp e na tela **Ajuda**, e serve de manual para a IA.
 
+## Ritmo dos avisos
+
+- Quem escolhe 8h recebe entre 8h e 9h, num minuto sorteado por pessoa e por dia. Com muita gente no mesmo horário, a faixa cresce até 3 horas e nunca passa das 23h.
+- Os avisos saem um de cada vez, com intervalo sorteado em torno de `aviso_intervalo` (40 s, em **/admin → WhatsApp**) e uma pausa maior a cada 12 a 20 mensagens. Respostas a quem conversa saem na hora.
+- Três falhas seguidas param os avisos por 10 minutos e ficam registradas.
+- Os textos giram por partes, por pessoa e por dia (`server/habito.js`). Quem está há 5 dias sem escrever vê como parar.
+
 ## 1. Domínio
 Crie o registro DNS: tipo **A**, nome **adois**, valor **147.15.59.177**. No Cloudflare, nuvem cinza até o certificado sair.
 

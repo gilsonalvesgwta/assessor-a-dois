@@ -29,7 +29,7 @@ test('número sem cadastro: apresenta, tira dúvida, oferece e começa', async (
 test('lembrete das 19h chega a todos, mesmo no meio das primeiras perguntas', async () => {
   const x = novo('renda'); const y = novo('inicio'); const z = novo(); rodar("UPDATE casais SET acesso_ate='2026-12-01' WHERE id=?", z.casal_id); const vistos = (m) => todos("SELECT texto FROM mensagens WHERE membro_id=? AND tipo='aviso'", m.id).map((k) => k.texto); agora = '2026-12-24T22:05:00Z'; for (const m of [x, y, z]) { ag.doCasal(m.casal_id); ag.doCasal(m.casal_id); }
   a.equal(vistos(x).length, 1); a.match(vistos(x)[0], /nada hoje/); a.match(vistos(y)[0], /divide a renda/); a.equal(vistos(z).length, 0); a.match(await diz(x, 'nada hoje'), /Dia sem gastos[\s\S]*Quanto entra/); a.match(etapa(x), /^renda/);
-  agora = '2026-12-25T11:05:00Z'; ag.doCasal(x.casal_id); a.match(vistos(x)[1], /Bom dia[\s\S]*💡/); await diz(x, 'parar lembretes'); agora = '2026-12-25T22:05:00Z'; ag.doCasal(x.casal_id); a.equal(vistos(x).length, 2); agora = '2026-12-24T15:00:00Z';
+  agora = '2026-12-25T11:05:00Z'; ag.doCasal(x.casal_id); a.match(vistos(x)[1], /bom dia[\s\S]*💡/i); await diz(x, 'parar lembretes'); agora = '2026-12-25T22:05:00Z'; ag.doCasal(x.casal_id); a.equal(vistos(x).length, 2); agora = '2026-12-24T15:00:00Z';
 });
 test('entrada repetida: extrato não conta de novo, e o que ficou é perguntado', async () => {
   const m = novo(); dom.entrarNoCasal(dom.casal(m.casal_id).convite, '41966660009', 'Marilezi'); dom.criarConta(m, { tipo: 'receita', nome: 'Salário', valor: 342196, dia: 30 }); dom.criarConta(m, { tipo: 'receita', nome: 'BJJ', valor: 218000, dia: 20 }); a.equal(an.mes(m.casal_id).entradas, 560196);

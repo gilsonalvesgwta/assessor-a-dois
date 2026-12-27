@@ -41,7 +41,7 @@ async function chamar(m, tel, rel) {
   if (um("SELECT COUNT(*) n FROM chamados WHERE casal_id=? AND criado>=datetime('now','-1 day')", c.id).n >= 3) return nao('Já chamei três números hoje. Amanhã eu tento outro.', true);
   const tem = await canais.temWhatsapp(tel); if (tem === false) return nao(`Conferi e o número ${bonito(tel)} *não tem WhatsApp*. Me mande de novo, com DDD, assim: _(41) 99999-0000_.`);
   rodar("UPDATE chamados SET situacao='trocado' WHERE casal_id=? AND situacao='enviado'", c.id); rodar('INSERT INTO chamados(casal_id,membro_id,telefone,relacao) VALUES(?,?,?,?)', c.id, m.id, tel, rel || null);
-  canais.enfileirar(null, textoChamado(m), tel);
+  canais.enfileirar(null, textoChamado(m), tel, 1);
   return { ok: true, texto: `📨 Pronto! ${tem ? 'Conferi o número e já' : 'Já'} mandei uma mensagem para *${bonito(tel)}* explicando tudo. Quando a pessoa aceitar, eu aviso você.` };
 }
 /* A pessoa chamada respondeu. Só entra na conta depois de aceitar: um número errado nunca vê os dados. */

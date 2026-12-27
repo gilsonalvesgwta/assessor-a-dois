@@ -122,7 +122,8 @@ CREATE TABLE saldos (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCE
 CREATE TABLE saldos_hist (saldo_id INTEGER NOT NULL REFERENCES saldos(id) ON DELETE CASCADE, data TEXT NOT NULL, valor INTEGER NOT NULL, PRIMARY KEY(saldo_id, data));
 CREATE TRIGGER v_saldos_i AFTER INSERT ON saldos BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
 CREATE TRIGGER v_saldos_u AFTER UPDATE ON saldos BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
-CREATE TRIGGER v_saldos_d AFTER DELETE ON saldos BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`,
+CREATE TRIGGER v_saldos_d AFTER DELETE ON saldos BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`,/* 9: resposta sai na hora (0); lembrete pedido e convite (1) e avisos automáticos (2) saem espaçados */
+`ALTER TABLE fila ADD COLUMN prioridade INTEGER NOT NULL DEFAULT 0;`,
 ];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {
@@ -146,7 +147,7 @@ const PADRAO = {
   produto_nome: 'Assessor a Dois', assistente_nome: 'Duda', link_venda: '', suporte: '', whatsapp_numero: '',
   canal: 'evolution', evolution_url: '', evolution_instancia: 'assessor-a-dois', meta_phone_id: '', meta_versao: 'v24.0', meta_modelo: 'aviso_assessor', meta_idioma: 'pt_BR',
   ia_url: 'https://api.openai.com/v1', ia_modelo: 'gpt-5.6-luna', ia_audio: 'gpt-transcribe', ia_preco_entrada: '0.20', ia_preco_saida: '1.20', ia_preco_minuto: '0.0045', ia_limite_dia: '80',
-  link_consultoria: '', link_aula: '', link_principios: '', oferta_ligada: '1', oferta_whatsapp: '', oferta_nome: 'Rhus Moreira', oferta_descricao: 'especialista em construir patrimônio com consórcio', oferta_minimo: '200', venda_preco: '', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
+  link_consultoria: '', link_aula: '', link_principios: '', oferta_ligada: '1', oferta_whatsapp: '', oferta_nome: 'Rhus Moreira', oferta_descricao: 'especialista em construir patrimônio com consórcio', oferta_minimo: '200', venda_preco: '', aviso_intervalo: '40', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
   smtp_servidor: 'smtp.hostinger.com', smtp_porta: '465', smtp_usuario: '', smtp_remetente: '',
 };
 function cfg(chave) {
