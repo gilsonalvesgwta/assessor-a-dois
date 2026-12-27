@@ -52,7 +52,7 @@ jobs:
           set -e
           docker run -d --name adois -e APP_SECRET=ci-segredo-bem-comprido-123 -e ADMIN_EMAIL=ci@teste.com -e ADMIN_PASSWORD=ci-senha-123 -p 3000:3000 adois:teste
           for i in $(seq 1 30); do curl -fs localhost:3000/health && break; sleep 1; done; curl -fs localhost:3000/health
-          curl -fs localhost:3000/ | grep -q "Assessor a Dois"
+          curl -fs localhost:3000/ | grep -q "Dá e Sobra"
           curl -fs -c c.txt -H 'Content-Type: application/json' -d '{"email":"ci@teste.com","senha":"ci-senha-123"}' localhost:3000/api/admin/entrar
           curl -fs -b c.txt localhost:3000/api/admin/visao | grep -q '"casais":0'
           docker logs adois
