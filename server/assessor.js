@@ -642,14 +642,51 @@ function proporImportacao(m, lanc, entradas = []) {
   return `Achei *${novos.length} lançamentos* novos${jaEstavam ? ` (${jaEstavam} já estavam anotados)` : ''}:\n${g.length ? `Gastos: ${f(an.soma(g))} em ${g.length}\n` : ''}${e.length ? `Entradas: ${f(an.soma(e))} em ${e.length}\n` : ''}${forem}${deFora}${naoSomei}\n${novos.slice(0, 8).map((l) => `• ${D.curta(l.data)} ${l.descricao}, ${f(l.valor)}${l.moeda_orig ? ` (${origDe(l)}${l.estimado ? ', cotação do dia' : ''})` : ''}`).join('\n')}${novos.length > 8 ? `\n• e mais ${novos.length - 8}` : ''}\n\nPosso anotar tudo? Responda *sim* ou *não*.`;
 }
 
+/* "era em dólar", "o mercado foi em dólar", "não é real, é dólar" */
+const ERA = /^(?:(?:nao|opa|errado|na verdade|corrige|corrigir)[, ]+)*(?:nao (?:e|foi|era|sao|foram|eram) (?:em )?(?:real|reais|dolar|dolares|euros?)[, ]*(?:(?:e|foi|era|mas) )?(?:sim )?)?(?:(?:o |a |os |as |esse |essa |isso |valor |gasto |compra |do |da |no |na )*([a-z ]{3,30}?) )?(?:(?:foi|era|e|eh|sao|foram|eram|esta|estava|estao|tudo|gastei|paguei) )*(?:em )?(dolar|dolares|euros?|real|reais)(?:[, ]+(?:e )?nao (?:e |era |foi |sao )?(?:em )?(?:real|reais|dolar|dolares|euros?))?$/;
+const LEVE = /^(?:(?:nao(?=,)|opa|ta errado|esta errado|errado|errou|ei|mas|eu|te|ja|disse|falei|que)[, ]+)+(?=\S)/;
+const VAZIO = /^(?:(?:o|a|os|as|dois|duas|todos|todas|e|eh|era|eram|foi|foram|sao|esta|estava|em|isso|esse|essa|este|esta|aquele|valor|gasto|gastei|paguei|compra|tudo|ultimo|ultima|nao|mas|sim|na|verdade|real|reais|dolar)(?: |$))+$/;
+const ASK_MOEDA = (vs) => `Só para anotar certo: *${lista(vs.map((v) => (v / 100).toFixed(2).replace('.', ',').replace(/,00$/, '')))}* ${vs.length === 1 ? 'é' : 'são'} em *dólar* ou em *real*?`;
 async function conversar(m, texto, ctx, origem) {
-  m._texto = texto; m._trocas = [];
+  const pend = dom.pendencia(m); const novo = pend && Date.now() - Date.parse(pend.criado.replace(' ', 'T') + 'Z') < 2 * 3600e3; const t = semAcento(texto).replace(/[.!?]+$/, '').replace(/[;:.]/g, ' ').replace(/\s+/g, ' ').trim(); m._texto = texto; m._trocas = [];
+  const antigas = novo && ['duvida_ia', 'confirmar', 'falta_nome', 'classificar', 'qual', 'valor_sonho'].includes(pend.tipo) ? pend.dados.trocas || [] : []; const era = ctx.casal.moeda === 'BRL' && t.split(' ').length <= 10 && !/\d/.test(t) ? t.replace(LEVE, '').match(ERA) : null; const varios = era && (/\b(os dois|as duas)\b/.test(t) ? 2 : /\b(tudo|todos|todas)\b/.test(t) ? 20 : 0); const qual = era && (/^dolar/.test(era[2]) ? 'USD' : /^euro/.test(era[2]) ? 'EUR' : 'BRL');
+  if (novo && pend.tipo === 'moeda') {
+    const nome = qual ? { USD: 'dólares', EUR: 'euros', BRL: 'reais' }[qual] : null; dom.limparPendencia(m);
+    if (nome) return conversar(m, pend.dados.modelo.replace(/\[\[(.+?)\]\]/g, `$1 ${nome}`), ctx, origem); if (/^(nao|cancela|cancelar|deixa|esquece|pular)\b/.test(t) && t.split(' ').length <= 3) return 'Certo, não anotei.';
+    const r = await conversar(m, texto, ctx, origem); if (pend.dados.repetiu || dom.pendencia(m) && !['ultimo'].includes(dom.pendencia(m).tipo)) return r; dom.guardarPendencia(m, 'moeda', { ...pend.dados, repetiu: true }); return `${r}\n\n${ASK_MOEDA(pend.dados.valores)}`;
+  }
+  if (qual && novo && !antigas.length && qual !== 'BRL' && !(era[1] && !VAZIO.test(era[1])) && pend.tipo === 'duvida_ia' && /\d/.test(pend.dados.texto)) { dom.limparPendencia(m); return conversar(m, `${pend.dados.texto.replace(/[.!\s]+$/, '')}, tudo em ${qual === 'EUR' ? 'euro' : 'dólar'}`, ctx, origem); }
+  if (varios && m.etapa !== 'inicio' && qual !== 'BRL') { const r = await trocarVarios(m, varios, qual, ctx); if (r) return r + seguir(m); }
+  if (qual && m.etapa !== 'inicio') { const r = await trocarMoeda(m, era[1] && !VAZIO.test(era[1]) ? era[1] : null, qual, ctx); if (r) return r + seguir(m); }
+  const r = await conversarNaMoeda(m, texto, ctx, origem, antigas);
+  // a moeda acompanha a conversa: se ainda há uma pergunta no ar, a próxima resposta sabe que era dólar
+  if (m._trocas.length) { const p = dom.pendencia(m); if (p && ['duvida_ia', 'confirmar', 'falta_nome', 'classificar', 'qual', 'valor_sonho'].includes(p.tipo)) dom.guardarPendencia(m, p.tipo, { ...p.dados, trocas: m._trocas }); }
+  return r;
+}
+/* "tudo em dólar", "os dois são em dólar": os anotados há pouco, cada um pela cotação */
+async function trocarVarios(m, n, moeda, ctx) {
+  const xs = (ctx.recentes || []).filter((x) => x.meu && x.tipo === 'despesa' && x.minutos <= 60).slice(0, n).map((x) => um('SELECT * FROM lancamentos WHERE id=? AND casal_id=?', x.id, m.casal_id)).filter((l) => l && !l.moeda_orig && !l.grupo); if (xs.length < 2) return null;
+  const g = await cambio.taxa(moeda); if (!g) return `Não consegui a cotação do ${cambio.NOMES[moeda]} agora. Tente de novo daqui a pouco; ainda não mudei nada.`;
+  const antes = xs.flatMap((l) => cambio.mudarMoeda(l, moeda, g)); dom.guardarPendencia(m, 'ultimo', { antes, texto: null });
+  return `✏️ Corrigido, tudo em ${cambio.NOMES[moeda]}:\n${xs.map((l) => `• *${l.descricao}*: ${fmt(l.valor, moeda)} = ${fmt(Math.round(l.valor * g.reais), 'BRL')}`).join('\n')}\n\nCotação: R$ ${g.reais.toFixed(2).replace('.', ',')} (Banco Central, ${D.curta(g.data)}). Se algum não era, responda *desfazer*.\n\n${fraseLivre(m.casal_id)}`;
+}
+async function trocarMoeda(m, nome, moeda, ctx) {
+  const f = (v) => fmt(v, 'BRL'); const rs = (ctx.recentes || []).filter((x) => x.meu); const xs = nome ? porNome(nome, rs) : rs.filter((x) => x.minutos <= 24 * 60); if (!xs.length) return null; const x = xs[0]; const l = um('SELECT * FROM lancamentos WHERE id=? AND casal_id=?', x.id, m.casal_id); if (!l) return null;
+  if (moeda === 'BRL') { if (!l.moeda_orig) return `*${l.descricao}* já está em reais: ${f(l.valor)}.`; const antes = cambio.mudarMoeda(l, 'BRL'); dom.guardarPendencia(m, 'ultimo', { antes, texto: l.descricao }); return `✏️ *${l.descricao}* agora está em reais: *${f(l.valor_orig)}*.\n\n${fraseLivre(m.casal_id)}`; }
+  if (l.moeda_orig) return `*${l.descricao}* já está em ${cambio.NOMES[l.moeda_orig]}: ${origDe(l)}, que dá ${f(l.valor)}.`;
+  const g = await cambio.taxa(moeda); if (!g) return `Não consegui a cotação do ${cambio.NOMES[moeda]} agora. Quanto deu *${l.descricao}* em reais? Responda assim: _corrige ${l.descricao.toLowerCase()} para 240_.`;
+  const antes = cambio.mudarMoeda(l, moeda, g); const tot = antes.reduce((s, y) => s + y.valor, 0); dom.guardarPendencia(m, 'ultimo', { antes, texto: l.descricao });
+  return `✏️ Corrigido: *${l.descricao}* foi ${fmt(tot, moeda)}, e não ${f(tot)}.\n${cambio.nota({ moeda, valor: tot, reais: antes.reduce((s, y) => s + Math.round(y.valor * g.reais), 0), taxa: g.reais, data: g.data })}\n\nSe o cartão cobrou outro valor, me diga: _corrige ${l.descricao.toLowerCase()} para 240_.\n\n${fraseLivre(m.casal_id)}`;
+}
+async function conversarNaMoeda(m, texto, ctx, origem, antigas) {
   if (m.etapa !== 'inicio') { const r = duv.achar(texto); if (r) return r + (m.etapa ? retomar(m) : ''); } // dúvida sobre o serviço: responde antes de procurar valores
-  if (m.etapa !== 'inicio' && cambio.tem(texto) && /\d|\b(cem|cento|\w+entos|mil|\w+enta|vinte|trinta|dez)\b/.test(semAcento(texto))) {
-    const r = await cambio.converter(texto, ctx.casal.moeda);
+  if (m.etapa !== 'inicio' && (cambio.tem(texto) || /\$/.test(texto)) && /\d|\b(cem|cento|\w+entos|mil|\w+enta|vinte|trinta|dez)\b/.test(semAcento(texto))) {
+    const r = await cambio.entender(texto, ctx.casal.moeda);
+    if (r.duvida) { dom.guardarPendencia(m, 'moeda', r.duvida); return ASK_MOEDA(r.duvida.valores); }
     if (r.falta) { dom.guardarPendencia(m, 'cambio', { texto: texto.slice(0, 500) }); return `Não consegui a cotação do ${cambio.NOMES[r.falta.moeda]} agora. *Quanto dão ${fmt(r.falta.valor, r.falta.moeda)} em reais?* Responda só o valor, como _2100_.`; }
     m._trocas = r.trocas; texto = r.texto;
   }
+  m._trocas = [...antigas, ...m._trocas]; ctx.trocas = m._trocas;
   return conversarEmReais(m, texto, ctx, origem);
 }
 async function conversarEmReais(m, texto, ctx, origem) {
@@ -721,13 +758,18 @@ function valoresConferem(texto, acoes, moeda) {
   const pode = new Set(ns); for (const [i, a] of ns.entries()) for (const [k, b] of ns.entries()) if (i !== k) { pode.add(a + b); pode.add(Math.abs(a - b)); const n = a / 100; if (Number.isInteger(n) && n >= 2 && n <= 60) { pode.add(n * b); pode.add(Math.round(b / n)); } } pode.add(ns.reduce((x, y) => x + y, 0)); ns.forEach((a) => { pode.add(Math.round(a / 2)); pode.add(a * 2); });
   return acoes.filter((a) => a.tipo === 'lancar').every((a) => a.lancamentos.every((l) => pode.has(l.valor)));
 }
+/* Se a IA devolver um valor só em dólar, entra a cotação do dia; nunca o número do dólar como se fosse real */
+async function comCotacao(acoes, c) {
+  for (const a of acoes) if (a.lancamentos) for (const l of a.lancamentos) if (l.sem_taxa) { const g = c.moeda === 'BRL' ? await cambio.taxa(l.moeda_orig) : null; delete l.sem_taxa; if (!g) return [{ tipo: 'perguntar', resposta: `Quanto deu ${fmt(l.valor_orig, l.moeda_orig)} em reais? Não consegui a cotação agora.` }]; l.taxa = g.reais; l.valor = Math.round(l.valor_orig * g.reais); }
+  return acoes;
+}
 async function entenderEExecutar(m, texto, ctx, lido, origem, extra = '') {
   const c = ctx.casal;
   if (claro(lido, texto) || (lido.certeza === 'alta' && !ia.ligada())) return executar(m, lido.acoes, origem);
   if (ia.ligada()) {
     try {
-      const acoes = await ia.entender(texto, ctx, extra); const fp = (ctx.formas || []).find((x) => temTermo(semAcento(texto), semAcento(x))); if (fp) acoes.forEach((a) => (a.lancamentos || []).forEach((l) => { l.forma = fp; }));
-      const pergunta = acoes.find((a) => a.tipo === 'perguntar');
+      const acoes = await comCotacao(await ia.entender(texto, ctx, extra), c); const fp = (ctx.formas || []).find((x) => temTermo(semAcento(texto), semAcento(x))); if (fp) acoes.forEach((a) => (a.lancamentos || []).forEach((l) => { l.forma = fp; }));
+      const pergunta = acoes.find((a) => a.tipo === 'perguntar'); if (pergunta) for (const x of m._trocas) pergunta.resposta = pergunta.resposta.replace(new RegExp(`R\\$\\s?${(x.reais / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d)\.)/g, '.?').replace(/\.(\d\d)$/, '[.,]$1')}`, 'g'), fmt(x.valor, x.moeda));
       if (pergunta) { const outras = acoes.filter((a) => a.tipo !== 'perguntar'); const dito = outras.length && valoresConferem(texto, outras, ctx.moeda) ? executar(m, outras, origem) + '\n\n' : ''; dom.guardarPendencia(m, 'duvida_ia', { texto: texto.slice(0, 500), pergunta: pergunta.resposta }); return dito + pergunta.resposta; }
       const somem = acoes.filter((a) => a.tipo === 'ajustar' && a.op === 'apagar'); if (somem.length > 3) return executar(m, [{ tipo: 'zerar' }], origem); // apagar muita coisa sempre passa pela confirmação
       if (acoes.length) {
@@ -850,4 +892,4 @@ async function receber(msg) {
     return { membro: m, texto: await responder(dom.membro(m.id), { texto: msg.texto, midia, tipo: msg.tipo, canal: msg.canal, externo: msg.externo, citada: msg.citada }) };
   });
 }
-module.exports = { receber, responder, emOrdem, semanalTexto, mensalTexto, textoDia, fraseAcordo, quandoReuniao, executar, comecar, boasVindas, textoConvite, AJUDA };
+module.exports = { receber, responder, emOrdem, semanalTexto, mensalTexto, textoDia, fraseAcordo, quandoReuniao, fraseLivre, executar, comecar, boasVindas, textoConvite, AJUDA };

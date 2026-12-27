@@ -2,6 +2,7 @@
 const { um, todos, rodar, cfg, registrar } = require('./db');
 const { CATEGORIAS, nomeCurto, reconhecer } = require('./categorias');
 const D = require('./datas');
+const { fmt } = require('./dinheiro');
 const { SITUACOES } = require('./conteudo');
 
 const ligada = () => !!cfg('ia_chave');
@@ -89,7 +90,8 @@ Regras:
 - pagar_conta: pagou uma conta da lista acima; nome igual ao da lista.
 - criar_conta: conta ou renda que se repete ("todo dia 10", "toda sexta") ou conta avulsa em aberto (frequencia unica). semanal usa dia 0=domingo a 6=sábado. Uma ação por conta.
 - Rendas: um casal pode ter várias. Cada fonte é uma criar_conta receita separada, com o nome da fonte ("BJJ North Charleston", "Freela", "Aluguel recebido"); use "Salário" só se a pessoa disser salário. Renda de outra fonte nunca corrige nem substitui a que já existe. "ganho X por mês, dia D, de Y" já está completo: não pergunte nada. Se não der para saber se é outra renda ou o novo valor de uma cadastrada, use perguntar.
-- Dólar e euro ditos na mensagem já chegam convertidos em reais: use o valor em reais e não pergunte sobre moeda. Fora de arquivo, moeda_original, valor_original e cotacao são null.
+- Moeda: ${(ctx.trocas || []).length ? `a pessoa falou em moeda estrangeira e o sistema JÁ converteu: ${ctx.trocas.map((x) => `${fmt(x.valor, x.moeda)} = ${(x.reais / 100).toFixed(2)} reais`).join('; ')}. Use o valor em reais nas ações. Se precisar perguntar algo, cite o valor na moeda que a pessoa disse.` : 'os valores desta mensagem estão em reais. Se a pessoa indicar dólar ou euro, use perguntar para confirmar a moeda; nunca anote o número do dólar como real.'} Fora de arquivo, moeda_original, valor_original e cotacao são null.
+- Parte de um total não é outro gasto: "gastei 43 no mercado, uns 15 foram do churrasco" = 43 no total, nunca 58. "Põe tudo como mercado" = um só lançamento, com o total. Se não der para saber se um valor está dentro do outro ou é à parte, use perguntar.
 - criar_meta: nome, valor, data (prazo, último dia do mês dito) se houver. Números no padrão brasileiro: "5.000,00" e "5.000" são 5000, nunca 50000. editar_meta: mudar valor ou prazo de uma meta que já existe ("a viagem custa 6 mil"): nome igual ao da lista, valor, data.
 - saldo: a pessoa conta quanto TEM guardado, na conta ou investido ("tenho 15 mil no CDB do Nubank"), ou manda a tela de saldo ou de investimentos. nome curto ("Investimentos Nubank", "Conta Itaú") e valor. Uma ação por saldo. NUNCA é entrada nem renda.
 - Resgate de investimento, estorno e transferência entre contas próprias não são renda: use conversar e diga que não somou.
