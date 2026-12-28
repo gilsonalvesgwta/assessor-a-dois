@@ -154,6 +154,8 @@ CREATE TRIGGER v_${t}_u AFTER UPDATE ON ${t} BEGIN UPDATE casais SET versao=vers
 CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`).join('\n'),
 /* 14: nome novo do produto; quem já tinha escolhido outro nome fica como está */
 "UPDATE config SET valor='Dá e Sobra' WHERE chave='produto_nome' AND valor='Assessor a Dois';",
+/* 15: contato deixado na página de venda */
+'ALTER TABLE leads ADD COLUMN email TEXT;',
 ];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {
@@ -172,14 +174,14 @@ function transacao(fn) {
   try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } finally { nivel--; }
 }
 
-const SECRETAS = new Set(['ia_chave', 'evolution_chave', 'meta_token', 'meta_app_secret', 'smtp_senha']);
+const SECRETAS = new Set(['ia_chave', 'evolution_chave', 'meta_token', 'meta_app_secret', 'smtp_senha', 'pixel_token']);
 const PADRAO = {
   produto_nome: 'Dá e Sobra', assistente_nome: 'Duda', link_venda: '', suporte: '', whatsapp_numero: '',
   canal: 'evolution', evolution_url: '', evolution_instancia: 'assessor-a-dois', meta_phone_id: '', meta_versao: 'v24.0', meta_modelo: 'aviso_assessor', meta_idioma: 'pt_BR',
   ia_url: 'https://api.openai.com/v1', ia_modelo: 'gpt-5.6-luna', ia_audio: 'gpt-transcribe', ia_preco_entrada: '0.20', ia_preco_saida: '1.20', ia_preco_minuto: '0.0045', ia_limite_dia: '80',
   link_consultoria: '', link_aula: '', link_principios: '', oferta_ligada: '1', oferta_whatsapp: '', oferta_nome: 'Rhus Moreira', oferta_descricao: 'especialista em construir patrimônio com consórcio', oferta_minimo: '200', venda_preco: '', aviso_intervalo: '40', fe_padrao: '1', greenn_produtos: '', greenn_moeda_usd: '', teste_dias: '0',
   emp_razao: '', emp_fantasia: '', emp_cnpj: '', emp_endereco: '', emp_cidade: '', emp_email: '', emp_whatsapp: '', emp_encarregado: '', emp_encarregado_email: '', emp_hospedagem: '',
-  plano_nome: 'Plano do casal', plano_de: '', plano_por: '', plano_avista: '', plano_nota: '', plano_renovacao: '', link_checkout: '', pagina_venda: '0', venda_oferta: '1', venda_titulo: '', venda_texto: '',
+  plano_nome: 'Plano do casal', plano_de: '', plano_por: '', plano_avista: '', plano_nota: '', plano_renovacao: '', link_checkout: '', pagina_venda: '0', venda_oferta: '1', venda_titulo: '', venda_texto: '', pixel_id: '', pixel_teste: '', pixel_formulario: '0', pixel_dominio: '',
   smtp_servidor: 'smtp.hostinger.com', smtp_porta: '465', smtp_usuario: '', smtp_remetente: '',
 };
 function cfg(chave) {

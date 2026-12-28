@@ -112,6 +112,7 @@ O app da Meta tem um webhook só por número/conta. Se for usar o mesmo app do C
 
 ## O que o sistema faz
 - **Anotar**: texto, áudio, foto de cupom, comprovante, extrato ou fatura (PDF, foto, OFX, CSV). Vários gastos na mesma mensagem, parcelas, datas, correção ("era 45") e desfazer.
+- **Pixel do Meta** (`server/pixel.js`, `public/venda/medir.js`): só na página de venda e só depois do aceite de cookies. Navegador e servidor usam o mesmo `event_id`. A compra é enviada pela Greenn, não por aqui.
 - **Dólar e euro**: o valor dito em outra moeda vira reais pela cotação do Banco Central e guarda o original. Se a moeda não estiver clara, pergunta antes de anotar. _era em dólar_ corrige o último.
 - **Casal**: convite por link, quem pagou o quê, divisão pela renda ou metade, gasto particular (o par vê o valor, nunca o detalhe), aviso de gasto lançado pelos dois.
 - **Contas fixas**: mensais, semanais e anuais, aviso antes, no dia e depois.

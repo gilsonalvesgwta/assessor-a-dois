@@ -5,7 +5,7 @@ const { um, todos, rodar } = require('../server/db'); const dom = require('../se
 let n = 0; const novo = () => { const c = dom.criarCasal({ nome: 'Gilson', telefone: `4199933${String(++n).padStart(4, '0')}` }); rodar("UPDATE membros SET etapa=NULL, ultima_entrada=datetime('now') WHERE casal_id=?", c.id); return dom.membros(c.id)[0]; };
 const diz = (m, t) => as.responder(dom.membro(m.id), { texto: t }); const avisos = (m) => todos("SELECT texto FROM mensagens WHERE membro_id=? AND tipo='aviso' ORDER BY id", m.id).map((x) => x.texto);
 /* roda manhã e noite de cada dia; devolve os dias em que algo chegou */
-const base = Date.parse(new Date(T0).toISOString().slice(0, 10) + 'T00:00:00Z'); const viver = (m, de, ate) => { const r = []; for (let d = de; d <= ate; d++) { const antes = avisos(m).length; for (const h of [11, 22]) { agora = base + d * 864e5 + (h * 60 + 5) * 60000; ag.doCasal(m.casal_id); } if (avisos(m).length > antes) r.push(d); } return r; };
+const base = Date.parse(D.hoje('America/Sao_Paulo') + 'T00:00:00Z'); const viver = (m, de, ate) => { const r = []; for (let d = de; d <= ate; d++) { const antes = avisos(m).length; for (const h of [11, 22]) { agora = base + d * 864e5 + (h * 60 + 5) * 60000; ag.doCasal(m.casal_id); } if (avisos(m).length > antes) r.push(d); } return r; };
 
 test('a frequência cai aos poucos: diário, 3, 7, 15 e 30 dias', () => {
   a.deepEqual([0, 6, 7, 20, 21, 44, 45, 89, 90, 400].map(hb.ritmoDe), [1, 1, 3, 3, 7, 7, 15, 15, 30, 30]);

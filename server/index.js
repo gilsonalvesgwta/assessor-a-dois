@@ -3,7 +3,7 @@ if (process.env.NODE_ENV === 'production' && (process.env.APP_SECRET || '').leng
 const { Router, HttpError, send, urlOf, jsonComBruto, clientIp, rateLimit } = require('./http');
 const { um, registrar } = require('./db'); const { igual, derivar } = require('./cripto');
 const dom = require('./dominio'); const canais = require('./canais');
-const r = new Router(); require('./api-app')(r); require('./api-admin')(r);
+const r = new Router(); require('./api-app')(r); require('./api-admin')(r); require('./pixel')(r);
 
 r.get('/health', (req, res) => { um('SELECT 1 a'); send(res, 200, { ok: true }); });
 r.post('/webhook/evolution/:segredo', async (req, res, p) => { if (!igual(p.segredo, canais.segredoEvolution())) throw new HttpError(403, 'Negado'); const { corpo } = await jsonComBruto(req, 25 * 1024 * 1024); send(res, 200, { ok: true }); canais.tratar(canais.lerEvolution(corpo)); });

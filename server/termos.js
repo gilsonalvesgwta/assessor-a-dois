@@ -85,6 +85,7 @@ Encarregado de dados: {{encarregado}}, {{encarregado_email}}.
 - Área do casal: recados, decisões do mês e respostas que você escolhe escrever. As respostas dos 7 dias são vistas só por quem escreveu. O que vocês conversam a partir das cartas não é registrado.
 - Compra: a empresa de pagamentos nos informa o produto, a situação do pagamento, o e-mail e o telefone.
 - Técnicos: registros de falhas do sistema e o cookie que mantém você conectado. Não usamos cookies de publicidade no painel.
+- Página de venda: se você aceitar os cookies, medimos as visitas e os cliques nessa página para avaliar nossos anúncios. Se você preencher nome, e-mail e WhatsApp antes da compra, eles ficam guardados para falarmos com você sobre ela.
 
 # Para que usamos e com que base
 - Prestar o serviço contratado: execução de contrato.
@@ -92,6 +93,7 @@ Encarregado de dados: {{encarregado}}, {{encarregado_email}}.
 - Evitar abuso e corrigir falhas: legítimo interesse.
 - Apresentar o serviço a quem nos procura pelo WhatsApp: resposta ao contato da própria pessoa.
 - Passar o seu contato para uma conversa sobre patrimônio: só com o seu consentimento, pedido na hora.
+- Medir anúncios na página de venda: só com o seu consentimento. Dá para mudar a escolha em Preferências de cookies, no rodapé da página.
 
 # O que a outra pessoa do casal vê
 Tudo o que é compartilhado: lançamentos, contas, cartões, sonhos e relatórios. Do gasto particular ela vê só o valor. Sua conversa com o assessor é só sua. Recados são vistos só por quem escreveu e por quem recebeu.
@@ -99,6 +101,7 @@ Tudo o que é compartilhado: lançamentos, contas, cartões, sonhos e relatório
 # Com quem compartilhamos
 - Inteligência artificial (OpenAI, Estados Unidos): entende áudios, fotos, arquivos e frases difíceis. Os detalhes estão em Uso de inteligência artificial.
 - WhatsApp (Meta): entrega as mensagens.
+- Anúncios (Meta): com o seu consentimento, recebe as visitas e os cliques na página de venda, dados do navegador e, se você informou, nome, e-mail e telefone codificados. Gastos, conversas e tudo o que está no painel nunca são enviados.
 - Pagamentos (Greenn): processa a compra.
 - Hospedagem: {{hospedagem}}.
 - Envio de e-mails: provedor usado para mandar avisos e convites.
