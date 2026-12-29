@@ -82,6 +82,7 @@ Encarregado de dados: {{encarregado}}, {{encarregado_email}}.
 - Cadastro: nome, número de WhatsApp e, se você informar, e-mail.
 - Vida financeira do casal: gastos, entradas, contas, cartões (só o nome que você dá, o limite e os dias), sonhos, dívidas, saldos e combinados que vocês anotam. Não pedimos número de cartão, senha nem dados de acesso ao banco.
 - Conversa com o assessor: o texto das mensagens. Fotos, áudios e documentos são lidos e não ficam guardados. Fica só o que foi entendido deles.
+- Agenda: compromissos, dia, hora, local e lembretes que vocês marcam.
 - Área do casal: recados, decisões do mês e respostas que você escolhe escrever. As respostas dos 7 dias são vistas só por quem escreveu. O que vocês conversam a partir das cartas não é registrado.
 - Compra: a empresa de pagamentos nos informa o produto, a situação do pagamento, o e-mail e o telefone.
 - Técnicos: registros de falhas do sistema e o cookie que mantém você conectado. Não usamos cookies de publicidade no painel.
@@ -96,7 +97,7 @@ Encarregado de dados: {{encarregado}}, {{encarregado_email}}.
 - Medir anúncios na página de venda: só com o seu consentimento. Dá para mudar a escolha em Preferências de cookies, no rodapé da página.
 
 # O que a outra pessoa do casal vê
-Tudo o que é compartilhado: lançamentos, contas, cartões, sonhos e relatórios. Do gasto particular ela vê só o valor. Sua conversa com o assessor é só sua. Recados são vistos só por quem escreveu e por quem recebeu.
+Tudo o que é compartilhado: lançamentos, contas, cartões, sonhos e relatórios. Do gasto particular ela vê só o valor. Da agenda, ela vê o que é da família e o que for marcado para ela; o que é só seu, só você vê. Sua conversa com o assessor é só sua. Recados são vistos só por quem escreveu e por quem recebeu.
 
 # Com quem compartilhamos
 - Inteligência artificial (OpenAI, Estados Unidos): entende áudios, fotos, arquivos e frases difíceis. Os detalhes estão em Uso de inteligência artificial.

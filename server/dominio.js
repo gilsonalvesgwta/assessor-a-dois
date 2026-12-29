@@ -54,6 +54,7 @@ function contexto(m) {
   return {
     casal: c, membro: m, hoje: D.hoje(c.fuso), moeda: c.moeda, formas: c.formas, cartoes: todos('SELECT id, nome FROM cartoes WHERE casal_id=? AND ativo=1', c.id),
     contas: todos('SELECT * FROM contas WHERE casal_id=? AND ativa=1', c.id).filter((k) => k.frequencia !== 'unica' || !contaPaga(k.id)), metas: todos('SELECT * FROM metas WHERE casal_id=? AND ativa=1', c.id),
+    agenda: require('./agenda').proximos(m), ultima: require('./gastos').ultima(m), outros: todos("SELECT DISTINCT l.descricao d FROM lancamentos l JOIN categorias k ON k.id=l.categoria_id WHERE l.casal_id=? AND k.chave='outros' AND (l.particular=0 OR l.membro_id=?) ORDER BY l.id DESC LIMIT 400", c.id, m.id).map((x) => x.d),
     recentes: recentes(m), par: (parceiro(m) || {}).nome || null, proprias: categorias(c.id), aprendizado: todos('SELECT * FROM aprendizado WHERE casal_id=?', c.id),
   };
 }
@@ -91,7 +92,7 @@ function zerar(casalId, tudo) {
     const some = (ts) => ts.forEach((t) => rodar(`DELETE FROM ${t} WHERE casal_id=?`, casalId)); some(['lancamentos', 'aportes', 'semanas', 'paz', 'combinados', 'conversas_casal', 'aprendizado', 'notificacoes', 'faturas', 'encontros', 'decisoes']);
     rodar("UPDATE contas SET ativa=0 WHERE casal_id=? AND frequencia='unica'", casalId); rodar('DELETE FROM pendencias WHERE membro_id IN (SELECT id FROM membros WHERE casal_id=?)', casalId);
     rodar("DELETE FROM avisos_enviados WHERE chave LIKE ?", `semgasto:${casalId}:%`);
-    if (!tudo) return; some(['cartoes', 'cartas', 'recados', 'contas', 'metas', 'dividas', 'saldos', 'jornada', 'lembretes', 'mensagens']);
+    if (!tudo) return; some(['cartoes', 'cartas', 'recados', 'contas', 'metas', 'dividas', 'saldos', 'jornada', 'lembretes', 'agenda', 'mensagens']);
     rodar('UPDATE categorias SET limite=NULL WHERE casal_id=?', casalId); rodar('DELETE FROM categorias WHERE casal_id=? AND chave IS NULL', casalId); rodar("UPDATE casais SET formas='[]', reuniao_dia=0, reuniao_hora=18, guardar=0, dizimo=0, acordos='{}', jornada_inicio=NULL WHERE id=?", casalId); rodar("UPDATE membros SET etapa='renda' WHERE casal_id=?", casalId);
   });
 }
@@ -211,6 +212,7 @@ function desfazer(m) {
   const ultimaMsg = um("SELECT dados FROM pendencias WHERE membro_id=? AND tipo='ultimo'", m.id);
   const ref = ultimaMsg ? JSON.parse(ultimaMsg.dados) : null;
   if (ref && ref.aporte) { const a = um('SELECT * FROM aportes WHERE lote=? AND casal_id=?', ref.aporte, m.casal_id); if (a) { rodar('DELETE FROM aportes WHERE id=?', a.id); limparPendencia(m); return [{ descricao: 'Valor guardado', valor: a.valor }]; } }
+  if (ref && ref.agenda) { require('./agenda').restaurar(m, ref.agenda); limparPendencia(m); return [{ agenda: true, texto: ref.texto }]; }
   if (ref && (ref.antes || ref.remover)) { restaurar(m, ref.antes, ref.remover); limparPendencia(m); return [{ voltou: true, texto: ref.texto }]; }
   if (ref && ref.conta) { const k = ref.conta; rodar('UPDATE contas SET valor=?, dia=?, ativa=1 WHERE id=? AND casal_id=?', k.valor, k.dia, k.id, m.casal_id); limparPendencia(m); return [{ voltou: true, texto: k.nome }]; }
   if (!l) return [];

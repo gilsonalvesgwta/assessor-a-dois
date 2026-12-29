@@ -60,15 +60,26 @@ function lerMeta(corpo) {
   return r;
 }
 /* ---- envio ---- */
-async function enviarAgora(telefone, texto, membro) {
+/* Documento com legenda. Na API oficial o arquivo sobe primeiro e a mensagem leva o código dele */
+async function enviarArquivo(destino, texto, membro, a) {
+  if (cfg('canal') === 'meta') {
+    if (membro && !(membro.ultima_entrada && membro.ultima_entrada > agoraSql(-23.9 * 3600))) throw new Error('Fora das 24 horas a API oficial não aceita arquivo.');
+    const base = `https://graph.facebook.com/${cfg('meta_versao')}/${cfg('meta_phone_id')}`; const h = { Authorization: `Bearer ${cfg('meta_token')}` }; const fd = new FormData(); fd.append('messaging_product', 'whatsapp'); fd.append('type', a.mime); fd.append('file', new Blob([a.buffer], { type: a.mime }), a.nome);
+    const s = await chamar(`${base}/media`, { method: 'POST', headers: h, body: fd }); return chamar(`${base}/messages`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ messaging_product: 'whatsapp', to: destino, type: 'document', document: { id: s.id, filename: a.nome, caption: texto.slice(0, 1024) } }) });
+  }
+  return evo(`/message/sendMedia/${inst()}`, { number: destino, mediatype: 'document', mimetype: a.mime, fileName: a.nome, caption: texto, media: a.buffer.toString('base64') });
+}
+async function enviarAgora(telefone, texto, membro, arquivo = null) {
   const destino = (membro && membro.canal === cfg('canal') && membro.destino) || telefone;
   if (cfg('canal') === 'meta') {
     if (!cfg('meta_token') || !cfg('meta_phone_id')) throw new Error('API oficial sem token ou ID do número.');
+    if (arquivo) return enviarArquivo(destino, texto, membro, arquivo);
     const aberta = !membro || (membro.ultima_entrada && membro.ultima_entrada > agoraSql(-23.9 * 3600));
     // fora das 24 h a Meta só aceita modelo aprovado: {{1}} nome, {{2}} aviso em uma linha
     const corpo = aberta ? { type: 'text', text: { body: texto.slice(0, 4096), preview_url: false } } : { type: 'template', template: { name: cfg('meta_modelo'), language: { code: cfg('meta_idioma') }, components: [{ type: 'body', parameters: [{ type: 'text', text: membro.nome }, { type: 'text', text: texto.replace(/\*/g, '').replace(/\s*\n+\s*/g, ' | ').replace(/\s{2,}/g, ' ').slice(0, 900) }] }] } };
     return chamar(`https://graph.facebook.com/${cfg('meta_versao')}/${cfg('meta_phone_id')}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${cfg('meta_token')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messaging_product: 'whatsapp', to: destino, ...corpo }) });
   }
+  if (arquivo) return enviarArquivo(destino, texto, membro, arquivo);
   return evo(`/message/sendText/${inst()}`, { number: destino, text: texto, linkPreview: false });
 }
 /* true, false ou null quando não dá para saber (API oficial ou Evolution fora do ar) */
@@ -77,9 +88,10 @@ async function temWhatsapp(tel) {
   try { const r = await evo(`/chat/whatsappNumbers/${inst()}`, { numbers: [tel] }); const x = Array.isArray(r) ? r[0] : null; return x && typeof x.exists === 'boolean' ? x.exists : null; } catch (e) { registrar('erro', 'WhatsApp', `Não conferiu o número: ${e.message}`); return null; }
 }
 /* prioridade 0: resposta a quem está conversando, sai na hora. 1: lembrete com hora marcada e convite. 2: avisos automáticos */
-function enfileirar(membro, texto, telefone, prioridade = 0) {
+/* arquivo: só o pedido do relatório (período e pessoa); o PDF é feito na hora de enviar */
+function enfileirar(membro, texto, telefone, prioridade = 0, arquivo = null) {
   const tel = telefone || (membro && membro.telefone); if (!tel || !texto) return;
-  rodar('INSERT INTO fila(membro_id,telefone,texto,prioridade) VALUES(?,?,?,?)', membro ? membro.id : null, tel, texto, prioridade); setImmediate(processarFila);
+  rodar('INSERT INTO fila(membro_id,telefone,texto,prioridade,arquivo) VALUES(?,?,?,?,?)', membro ? membro.id : null, tel, texto, prioridade, arquivo ? JSON.stringify(arquivo) : null); setImmediate(processarFila);
 }
 /* Ritmo dos avisos: um de cada vez, com intervalo sorteado e uma pausa maior de tempos em tempos. As respostas nunca esperam por eles. */
 const ritmo = { ligado: !process.env.SILENCIO, agora: () => Date.now(), livre: 0, livre1: 0, seguidos: 0, falhas: 0, pausaEm: 15 };
@@ -105,8 +117,11 @@ async function processarFila() {
       const { x, espera } = proximo();
       if (!x) { if (espera > 0) { clearTimeout(relogio); relogio = setTimeout(processarFila, Math.min(espera + 50, 60000)); relogio.unref(); } break; }
       const m = x.membro_id ? um('SELECT * FROM membros WHERE id=?', x.membro_id) : null; let ok = true;
-      try { await enviarAgora(x.telefone, x.texto, m); rodar("UPDATE fila SET situacao='enviada', texto='', erro=NULL WHERE id=?", x.id); }
-      catch (e) { ok = false; const n = x.tentativas + 1; const fim = n >= 5; rodar('UPDATE fila SET tentativas=?, situacao=?, erro=?, proxima=? WHERE id=?', n, fim ? 'falhou' : 'fila', e.message.slice(0, 300), agoraSql([10, 60, 300, 1200][n - 1] || 0), x.id); if (n === 1 || fim) registrar('erro', 'WhatsApp', `Envio falhou (tentativa ${n}): ${e.message}`); }
+      try { await enviarAgora(x.telefone, x.texto, m, x.arquivo && m ? require('./relatorio').montar(m, JSON.parse(x.arquivo)) : null); rodar("UPDATE fila SET situacao='enviada', texto='', arquivo=NULL, erro=NULL WHERE id=?", x.id); }
+      catch (e) { ok = false; const n = x.tentativas + 1; const fim = n >= 5;
+        // o arquivo não foi: na segunda falha vai o link para baixar, em vez de deixar a pessoa esperando
+        if (x.arquivo && m && n === 2) { rodar("UPDATE fila SET arquivo=NULL, tentativas=0, erro=?, texto=? WHERE id=?", e.message.slice(0, 300), `📄 Não consegui mandar o arquivo por aqui. Abra o painel e toque em *Relatório › Baixar PDF*:\n${require('./dominio').linkPainel(m)}`, x.id); registrar('erro', 'WhatsApp', `PDF não foi, mandei o link: ${e.message}`); continue; }
+        rodar('UPDATE fila SET tentativas=?, situacao=?, erro=?, proxima=? WHERE id=?', n, fim ? 'falhou' : 'fila', e.message.slice(0, 300), agoraSql([10, 60, 300, 1200][n - 1] || 0), x.id); if (n === 1 || fim) registrar('erro', 'WhatsApp', `Envio falhou (tentativa ${n}): ${e.message}`); }
       if (x.prioridade) marcarRitmo(ok);
       if (cfg('canal') === 'evolution') await new Promise((pronto) => setTimeout(pronto, process.env.SILENCIO ? 0 : 700 + Math.random() * 900));
     }
@@ -116,6 +131,6 @@ async function processarFila() {
 const cheia = () => um("SELECT COUNT(*) n FROM fila WHERE situacao='fila' AND prioridade=2 AND tentativas=0").n >= 3;
 async function tratar(mensagens) {
   const { receber } = require('./assessor');
-  for (const msg of mensagens) receber(msg).then((r) => { if (r && r.texto) enfileirar(r.membro || null, r.texto, r.telefone); }).catch((e) => registrar('erro', 'conversa', e.stack || e.message));
+  for (const msg of mensagens) receber(msg).then((r) => { if (r && r.texto) enfileirar(r.membro || null, r.texto, r.telefone, 0, r.arquivo); }).catch((e) => registrar('erro', 'conversa', e.stack || e.message));
 }
-module.exports = { ritmo, proximo, marcarRitmo, intervalo, cheia, temWhatsapp, rede, conectarEvolution, situacao, lerEvolution, lerMeta, assinaturaMeta, tokenVerificacao, segredoEvolution, enviarAgora, enfileirar, processarFila, tratar };
+module.exports = { ritmo, proximo, marcarRitmo, intervalo, cheia, temWhatsapp, rede, conectarEvolution, situacao, lerEvolution, lerMeta, assinaturaMeta, tokenVerificacao, segredoEvolution, enviarAgora, enviarArquivo, enfileirar, processarFila, tratar };

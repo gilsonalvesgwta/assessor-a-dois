@@ -29,6 +29,9 @@ const T = [
 Se mandar o extrato e a fatura do mesmo mês, eu não repito a compra que já estiver anotada com a mesma data e o mesmo valor.
 
 Para ver o resultado, mande *painel* ou *planilha*.` },
+  { id: 'agenda', titulo: 'Como uso a agenda e os lembretes?', todas: [/\b(agenda\w*|compromissos?|consulta|reuniao)\b/], texto: () => `Escreva o que é, o dia e a hora: _consulta no pediatra dia 5 às 14h_. Eu marco e pergunto com quanto tempo antes quer o lembrete.\n\n• *Só meu ou da família:* o que é da família aparece para os dois, e o lembrete vai para os dois. O que é só seu, só você vê.\n• Ver: *agenda*, _agenda de amanhã_, _agenda da semana_\n• Mudar: _remarca a consulta para sexta às 10h_\n• Tirar: _cancela a consulta_\n• Lembrete: _1 dia antes_, _2 horas antes_, _1 dia e 1 hora antes_\n\nNo painel, abra *Agenda*. Compromisso que se repete toda semana ainda não existe: marque um de cada vez.` },
+  { id: 'pdf', titulo: 'Como recebo o relatório em PDF?', todas: [/\b(relatorio|pdf)\b/, /\b(receb\w*|baix\w*|mand\w*|gera\w*|quero|imprimir)\b/, /\b(relatorio)\b/], texto: () => 'Mande *pdf* e eu envio o arquivo aqui na conversa. Ele traz quanto entrou e quanto saiu, a porcentagem de cada pessoa nas entradas e nos gastos, e todos os gastos um por um, com quem fez.\n\n• Outro mês: _pdf de novembro_\n• Só de uma pessoa: _pdf dos meus gastos_ ou _pdf da minha esposa_\n\nGasto particular aparece só com o valor. No painel: *Relatório › Baixar PDF*.' },
+  { id: 'pessoa', titulo: 'Como vejo só os gastos de uma pessoa, ou um por um?', todas: [/\b(gastos?|despesas?)\b/, /\b(cada (um|pessoa)|so (os )?meus|separad\w+|um por um|detalh\w+|individual)\b/], texto: () => '• Só os seus: _meus gastos_\n• Só da outra pessoa: _gastos da minha esposa_, ou o nome dela\n• Dos dois: _nossos gastos_\n• Uma categoria aberta: _detalhe outros_\n• Tudo, um por um: *lista tudo*\n\nA resposta sempre diz de quem são os gastos. Se algo caiu em Outros, me ensine: _aldemir é mercado_.' },
   { id: 'dolar', titulo: 'Gasto em dólar: você separa o valor em dólar, a cotação e o valor em reais?', todas: [/\b(dolar|dolares|euro|euros|cotacao|moeda estrangeira|outra moeda|us\$)/], texto: () => `*Sim, eu distingo os dois.* Do extrato ou da fatura eu guardo:
 • o valor em dólar (US$ 40)
 • a cotação que o seu cartão usou (R$ 5,60)
@@ -73,12 +76,12 @@ function achar(texto) {
   const x = T.find((k) => k.id !== 'painel' && k.todas.every((re) => re.test(t))); return x ? x.texto() : null;
 }
 const lista = () => T.map((k) => ({ id: k.id, titulo: k.titulo, texto: k.texto() }));
-const manual = () => T.map((k) => `## ${k.titulo}\n${k.texto()}`).join('\n').replace(/\*/g, '').slice(0, 9000);
+const manual = () => T.map((k) => `## ${k.titulo}\n${k.texto()}`).join('\n').replace(/\*/g, '').slice(0, 12000);
 
 /* Qualquer jeito de pedir o painel. passo=true quando a pessoa não sabe como abrir */
 function pedePainel(texto) {
   const t = semAcento(texto).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(); if (/\d/.test(t) || t.split(' ').length > 26 || /\b(convite|planilha|excel|apag\w+|zer\w+|aula|pix|boleto|cartao|banco|gastei|paguei)\b/.test(t)) return null;
-  const coisa = /\b(painel|sistema|plataforma|dashboard|site|aplicativo|app|navegador|login|link|minha conta|meus graficos|os graficos|relatorio completo)\b/.test(t); const verbo = /\b(acess\w*|entr(ar|o|a)|abr(ir|e|o|iu)|ver|vejo|visualizar|link|mand\w*|envi\w*|quero|queria|cade|onde|como|login|logar|usar|passa|perdi|expirou|venceu|funciona)\b/.test(t);
+  const coisa = /\b(painel|sistema|plataforma|dashboard|site|aplicativo|app|navegador|login|link|minha conta|meus graficos|os graficos)\b/.test(t); const verbo = /\b(acess\w*|entr(ar|o|a)|abr(ir|e|o|iu)|ver|vejo|visualizar|link|mand\w*|envi\w*|quero|queria|cade|onde|como|login|logar|usar|passa|perdi|expirou|venceu|funciona)\b/.test(t);
   const so = /^(painel|link|login|acesso|acessar|entrar|site|sistema|plataforma|dashboard|app|aplicativo|navegador)$/.test(t); if (!so && !(coisa && verbo) && !/\b(quero|como|preciso|link (de|do|para)) (o )?(acess(ar|o)|entrar)\b/.test(t)) return null;
   if (/^como (funciona|usar|uso)\b/.test(t) && !/\b(painel|navegador|site)\b/.test(t)) return null;
   return { passo: /\b(como|navegador|chrome|safari|computador|pc|notebook|passo|nao (consigo|consegui|abre|abriu|entra|entrou|sei|funciona|funcionou)|dificuldade|ajuda|explica|ensina|internet)\b/.test(t) };

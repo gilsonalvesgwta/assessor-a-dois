@@ -14,6 +14,7 @@ const nos = require('./nos');
 const kt = require('./cartoes');
 const cambio = require('./cambio');
 const ent = require('./entradas');
+const agd = require('./agenda');
 const umaVez = (chave) => rodar('INSERT OR IGNORE INTO avisos_enviados(chave) VALUES(?)', chave).changes === 1;
 function avisar(m, texto, assunto, prioridade = 2) {
   if (m.telefone) { canais.enfileirar(m, texto, null, prioridade); rodar('INSERT INTO mensagens(casal_id,membro_id,telefone,canal,direcao,tipo,texto) VALUES(?,?,?,?,?,?,?)', m.casal_id, m.id, m.telefone, cfg('canal'), 'saida', 'aviso', texto); }
@@ -40,10 +41,12 @@ function naVez(m, tipo, p, hora, largura) {
 }
 const embaralhar = (xs) => { for (let i = xs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
 function rodada() {
+  try { require('./reparos').nomes(); } catch (e) { registrar('erro', 'reparo', e.message); }
   require('./reparos').dolar((m, t) => avisar(m, t, null, 1)).catch((e) => registrar('erro', 'reparo', e.message));
   try { nov.rodada((m, t) => { canais.enfileirar(m, t, null, 1); rodar('INSERT INTO mensagens(casal_id,membro_id,telefone,canal,direcao,tipo,texto) VALUES(?,?,?,?,?,?,?)', m.casal_id, m.id, m.telefone, cfg('canal'), 'saida', 'novidade', t); }); } catch (e) { registrar('erro', 'avisos', `novidades: ${e.message}`); }
   try { nos.entregar((m) => cfg('canal') !== 'meta' || (m.ultima_entrada && m.ultima_entrada > agoraSql(-23 * 3600)), (m, t) => { canais.enfileirar(m, t, null, 1); rodar('INSERT INTO mensagens(casal_id,membro_id,telefone,canal,direcao,tipo,texto) VALUES(?,?,?,?,?,?,?)', m.casal_id, m.id, m.telefone, cfg('canal'), 'saida', 'recado', '💛 Você recebeu um recado. Leia em *Nós dois*, no painel.'); }); } catch (e) { registrar('erro', 'avisos', `recados: ${e.message}`); }
   for (const l of todos('SELECT l.* FROM lembretes l WHERE enviado=0 AND quando<=?', agoraSql())) { rodar('UPDATE lembretes SET enviado=1 WHERE id=?', l.id); const c = dom.casal(l.casal_id); if (dom.acessoAtivo(c)) { const m = dom.membro(l.membro_id); avisar(m, `⏰ Lembrete: ${l.texto}`, null, 1); sino.por(m, { chave: `lembrete:${l.id}`, tipo: 'lembrete', titulo: 'Lembrete', texto: l.texto }); } }
+  try { agd.rodada((m, t) => avisar(m, t, null, 1)); } catch (e) { registrar('erro', 'avisos', `agenda: ${e.message}`); }
   for (const { id } of embaralhar(todos("SELECT id FROM casais WHERE status='ativo'"))) { if (espalhar.ligado && canais.cheia()) break; try { doCasal(id); } catch (e) { registrar('erro', 'avisos', `casal ${id}: ${e.message}`); } }
 }
 function doCasal(id) {
@@ -53,7 +56,7 @@ function doCasal(id) {
     const o = !a.contas ? [] : dom.ocorrencias(id, D.somarDias(hoje, -1), D.somarDias(hoje, 10), 'despesa').filter((x) => !x.paga && (x.data === hoje || x.data === D.somarDias(hoje, -1) || (x.avisar > 0 && x.data === D.somarDias(hoje, x.avisar)))).concat(kt.emAberto(id).filter((x) => [-1, 0, 3].includes(D.diferenca(hoje, x.vence))).map((x) => ({ nome: `Fatura do ${x.cartao.nome}`.replace('do Cartão', 'do cartão'), valor: x.total, data: x.vence, membro_id: null })));
     const t = (m) => (o.length ? hb.contas(m, o, hoje, f) : '');
     const dono = o.length && o.every((x) => x.membro_id && x.membro_id === o[0].membro_id) ? o[0].membro_id : null;
-    for (const m of ms) { const bom = a.manha && m.lembretes === 1 && pode.get(m.id) === 'normal'; const dele = !dono || dono === m.id ? t(m) : ''; if ((bom || dele) && naVez(m, 'manha', p, a.hora) && umaVez(`manha:${m.id}:${hoje}`)) avisar(m, bom ? hb.manha(m, dele) : dele); }
+    for (const m of ms) { const bom = a.manha && m.lembretes === 1 && pode.get(m.id) === 'normal'; const dele = !dono || dono === m.id ? t(m) : ''; if ((bom || dele) && naVez(m, 'manha', p, a.hora) && umaVez(`manha:${m.id}:${hoje}`)) avisar(m, bom ? hb.manha(m, [agd.deHoje(m), dele].filter(Boolean).join('\n\n')) : dele); }
   }
   const ja = (chave) => um('SELECT 1 FROM avisos_enviados WHERE chave=?', chave); // chave antiga, por casal
   const temUso = () => um('SELECT 1 FROM lancamentos WHERE casal_id=? AND data>=? LIMIT 1', id, D.somarDias(hoje, -7));

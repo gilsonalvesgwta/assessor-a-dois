@@ -5,6 +5,7 @@ const { semAcento, reconhecer, CATEGORIAS, temTermo, nomeCurto } = require('./ca
 const D = require('./datas');
 const { SITUACOES, BRIGA, PERIGO } = require('./conteudo');
 const { lerAjuste, porExtenso } = require('./ajustes');
+const { pessoaDita, soPessoa } = require('./pessoas');
 
 const NUM = String.raw`(?:r\$|us\$|\$)?\s*\d[\d.,]*\d(?:\s*mil\b|k\b)?|(?:r\$|us\$|\$)?\s*\d(?:\s*mil\b|k\b)?`;
 const SUFIXO = String.raw`(?:\s*(?:reais|real|conto|contos|pila|pilas|dolares|dolar|mangos|pau|paus|usd|brl))?`;
@@ -174,6 +175,7 @@ function interpretar(texto, ctx) {
   if (/^(sem convites?|nao tenho interesse|sem interesse|nao me ofereca mais|nao quero (receber )?convites?|parar convites?)$/.test(so)) return ok({ tipo: 'sem_convites' });
   if (/^(convidar|convite|convida|(convidar|convida|adicionar|adiciona|cadastrar|cadastra|incluir|inclui|chamar|chama) (o |a )?(meu |minha )?(esposa|mulher|marido|esposo|namorad[oa]|noiv[oa]|filh[oa]|mae|pai|irma|irmao|par|parceir[oa]|companheir[oa]|conjuge)( .*)?|(quero )?(convidar|adicionar|cadastrar|incluir) (alguem|outra pessoa|mais alguem|uma pessoa)|link do convite)$/.test(so)) return ok({ tipo: 'convidar' });
   if (/^(dica|dicas|sugestao|sugestoes|onde posso economizar|como economizar|onde economizar|onde cortar|me da uma dica)$/.test(so)) return ok({ tipo: 'consulta', assunto: 'dicas' });
+  { const g = require('./agenda').ler(t, original, ctx); if (g) return ok(g); }
   // método Riqueza a Dois
   if (/^(conversa|conversa do casal|pauta|(comecar |iniciar |fazer )?(a )?(nossa )?reuniao( do casal| semanal)?|hora da conversa|papo de grana|vamos comecar a reuniao)$/.test(so)) return ok({ tipo: 'reuniao' });
   if ((m = t.match(/^(?:mudar |marcar |marca )?(?:a )?(?:nossa )?(?:reuniao|papo de grana)(?: do casal| semanal)?(?: para| pra| vai ser| sera| e| fica| todo| toda| na| no| de)*\s+(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira| feira)?(.*)$/))) { const h = lerHora(m[2]); return ok({ tipo: 'marcar_reuniao', dia: D.DIAS.map(semAcento).indexOf(m[1]), hora: h ? +h[0].slice(0, 2) : null }); }
@@ -192,6 +194,18 @@ function interpretar(texto, ctx) {
   if (/^(limite semanal|(quanto|ainda) .*(gastar|gastamos|sobra).* semana)\??$/.test(so) && !/\d/.test(so) && !/ganstamos com|gastamos com/.test(so)) return ok({ tipo: 'limite_semana', valor: null });
   { const s = !/\d/.test(t) && (PERIGO.test(t) ? { perigo: true } : SITUACOES.find((x) => x.re.test(t)) || (BRIGA.test(t) ? { geral: true } : null)); if (s) return { acoes: [{ tipo: 'situacao', chave: s.chave || null, perigo: !!s.perigo }], certeza: s.perigo ? 'alta' : 'baixa', aproveitavel: true }; }
   if (/^(combinamos|combinado|nosso combinado|ficou combinado|fica combinado)( que|:)?\s+.{4,}/.test(t)) return ok({ tipo: 'combinado', texto: capital(original.replace(/^.*?(combinamos|combinado)\s*(que|:)?\s*:?\s*/i, '')) });
+
+  { const per0 = periodo(t, hoje); const disse = !per0.mes || /\b(este|esse|deste|desse|neste|nesse|do) mes\b|\bmes atual\b/.test(t); const quem = pessoaDita(t, ctx); const semNum = !/\d/.test(t.replace(/\b20\d\d\b/g, ''));
+    // relatório em PDF
+    if (/\bpdf\b|\brelatorio (detalhado|completo)\b/.test(t) && semNum && !/\b(posso|consegue|aceita|le|ler|leia|fatura|extrato|boleto|comprovante|nota|cupom)\b/.test(t)) return ok({ tipo: 'relatorio_pdf', periodo: disse ? per0 : null, quem });
+    // continuação da pergunta anterior: "e da minha esposa?", "e em novembro?", "lista tudo"
+    if (semNum && !/\b(gast\w+|despesas?|pag\w+|contas?)\b/.test(t) && (/^e /.test(t) || /\?$/.test(original)) || semNum && /^e (?!hoje$)/.test(t)) { const sp = soPessoa(t, ctx); if (sp) return ok({ tipo: 'consulta', assunto: 'seguir', quem: sp }); }
+    if (ctx.ultima && semNum && /^e (hoje|ontem|(n?est[ae] |n?ess[ae] |na |a )?semana( passada)?|(n?o |em )?mes passado|(em |de |no mes de )?(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)( de 20\d\d)?)$/.test(so)) return ok({ tipo: 'consulta', assunto: 'seguir', periodo: per0 });
+    if (ctx.ultima && /^(me )?((pode )?(lista|listar|liste|mostra|mostrar|mostre|manda|ver|veja|quero ver|detalha|detalhar|detalhe|abre)( me)?( (tudo|todos|todas|eles|elas|isso|esses?|essas?|os (gastos|itens)|um por um|completo|completa|a lista( completa)?|o resto|mais|mais detalhes))*|lista completa|(quero )?(mais )?detalhes|(e )?(o|os) (resto|outros|demais)|e o resto|quais (sao|foram)( eles| elas| esses| esses gastos| os gastos)?|um por um|tudo detalhado|ver mais)$/.test(so) && !/^(mostra|ver|manda|quero ver) me?$/.test(so)) return ok({ tipo: 'consulta', assunto: 'seguir', lista: true });
+    // abrir uma categoria: "detalhe o que é esse outros", "o que tem em lazer"
+    if (semNum && t.split(' ').length <= 12 && /\b(detalh\w+|especific\w+|discrimin\w+|list[ae]\w*|mostr[ae]\w*|abr[ae]|explic\w+|quais|o que (e|foi|foram|sao|tem|teve|entra|entrou|esta))\b/.test(t) && !/\b(contas|metas|sonhos?|limites?|parcelas|faturas?|cartao|cartoes|entradas|rendas?|agenda|compromissos?)\b/.test(t)) { const c = /\boutr[oa]s\b/.test(t) ? { chave: 'outros' } : /\bparticular(es)?\b/.test(t) ? { chave: 'particular' } : categoriaPorNome(t, ctx); if (c && !/^o que (e|sao) (?!ess[ea]s?|est[ea]s?|o |a |os |as )/.test(t)) return ok({ tipo: 'consulta', assunto: 'categoria', categoria: c, periodo: disse ? per0 : null, quem, lista: true, segue: !disse }); } 
+    // "aldemir é mercado": tira de Outros e aprende
+    if (semNum && (ctx.outros || []).length && (m = t.match(/^(?:(?:passa|passe|muda|mude|coloca|coloque|poe|bota|troca) )?(?:o |a |os |as )?(.{3,40}?)(?:,)? (?:e|eh|sao|foi|era|vai (?:para|em)|fica em|entra em|para|pra|em|como) (?:a categoria |categoria )?(?:o |a )?([a-z ]{3,30})$/))) { const c = CATEGORIAS.filter((k) => k.tipo === 'despesa' && k.chave !== 'outros').find((k) => [semAcento(k.nome), k.chave.replace('_', ' '), semAcento(k.nome).split(' ')[0]].includes(m[2].trim())) || (ctx.proprias || []).filter((k) => k.tipo === 'despesa' && k.chave !== 'outros').map((k) => ({ ...k, nome: k.nome })).find((k) => semAcento(k.nome) === m[2].trim()); const alvo = c && ctx.outros.find((n) => { const x = semAcento(n); return x === m[1].trim() || m[1].trim().length >= 4 && temTermo(x, m[1].trim()); }); if (alvo) return ok({ tipo: 'reclassificar', termo: m[1].trim(), categoria: c.id ? { id: c.id } : { chave: c.chave } }); } }
 
   // lembrete
   if ((m = t.match(/^(?:me )?(?:lembra|lembre|lembrar|lembrete|avisa|avise)(?:-me|r)?\b(?: me)?(?: de| que| para| pra|:)?\s*(.+)/))) {
@@ -270,7 +284,7 @@ function interpretar(texto, ctx) {
   if ((m = t.match(new RegExp(`^(?:gastei |foi |foram |paguei )?(${NUM})${SUFIXO}$`)))) { const v = lerNumero(m[1].replace(/r\$|us\$|\$/g, ''), moeda); if (v) return ok({ tipo: 'falta_nome', valor: v }); }
   if (!/\d/.test(t) && !/\?$/.test(original) && t.split(' ').length <= 5 && !/^(quanto|quantos|qual|quais|como|onde|quem|o que|resumo|relatorio|extrato|saldo|mostra|ver|meta|metas|limite|limites|contas|parcelas|nao)\b/.test(t)) {
     const c = reconhecer(t, 'despesa', ctx); const conta = acharNome(t, (ctx.contas || []).filter((k) => k.tipo === 'despesa'));
-    if (c && !(conta && /\b(paguei|pagamos|pago|paga|quitei)\b/.test(t)) && !A_PAGAR.test(t)) return ok({ tipo: 'falta_valor', nome: nomeCurto(recuperarAcentos(t, original), c.termo), categoria: c });
+    if (c && !/^((os |as )?(meus|minhas|nossos|nossas) |todos os |todas as )?(gastos|despesas|compras) (d[aeo]s?|com|em|n[ao]s?) /.test(t) && !(conta && /\b(paguei|pagamos|pago|paga|quitei)\b/.test(t)) && !A_PAGAR.test(t)) return ok({ tipo: 'falta_valor', nome: nomeCurto(recuperarAcentos(t, original), c.termo), categoria: c });
   }
   // conferir e comparar meses
   { const ms = [...t.matchAll(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b(?: de (20\d\d))?/g)].map((x) => mesDito(x[1], x[2], hoje)); if (/\bmes passado\b/.test(t)) ms.push(D.somarMeses(hoje.slice(0, 7), -1)); if (/\b(este|esse|deste|desse) mes\b|\bmes atual\b|\bagora\b|\bhoje\b/.test(t)) ms.push(hoje.slice(0, 7));
@@ -279,19 +293,19 @@ function interpretar(texto, ctx) {
   // aperto e desabafo: a IA conversa; sem IA, mostra por onde começar
   if (/\b(preocupad[ao]|apertad[ao]|endividad[ao]|sufoco|no vermelho|sem dinheiro|gastei demais|gastamos demais|gastei muito|gastamos muito|nao sobra)\b/.test(t) && !/\d|\?$/.test(t)) return { acoes: [{ tipo: 'consulta', assunto: 'dicas' }], certeza: 'baixa', aproveitavel: true };
   // perguntas
-  const pergunta = /\?$/.test(original) || /^(e )?(ja |eu |a gente )*(quanto|quantos|qual|quais|como|onde|quem|o que|oq|resumo|relatorio|extrato|saldo|mostra|ver|me mostra|estamos|to |estou|da pra|posso|podemos|lista|contas|metas|limites|parcelas|gastos|balanco|fechamento)\b/.test(t);
+  const pergunta = /\?$/.test(original) || /^(e )?(ja |eu |a gente |me )*(quanto|quantos|qual|quais|como|onde|quem|o que|oq|resumo|relatorio|extrato|saldo|mostra|mostre|ver|quero ver|lista|liste|detalh\w+|(os |as )?(meus|minhas|nossos|nossas) (gastos|despesas)|despesas (da|do|dela|dele|de)|gastos (da|do|de|com|em|no|na|dela|dele)|despesas (com|em)|me mostra|estamos|to |estou|da pra|posso|podemos|lista|contas|metas|limites|parcelas|gastos|balanco|fechamento)\b/.test(t);
   if (pergunta) {
-    const per = periodo(t, hoje);
+    const per = periodo(t, hoje); const quem = pessoaDita(t, ctx); const lista = /\b(quais|list\w+|detalh\w+|mostr\w+|especific\w+|discrimin\w+|gastos|despesas|compras)\b/.test(t) && !/\bquanto\b/.test(t);
     if (/\b(posso gastar|podemos gastar|da pra gastar|da para gastar|ainda tenho|sobra|sobrou|sobrando|saldo|disponivel|resta|falta pra acabar)\b/.test(t) && !/meta/.test(t)) return ok({ tipo: 'consulta', assunto: 'livre' });
     if (/\b(vence|vencem|vencer|a pagar|contas|boletos|conta fixa|contas fixas|falta pagar)\b/.test(t)) return ok({ tipo: 'consulta', assunto: 'contas' });
     if (/\b(meta|metas|sonho|sonhos|juntamos|guardamos|falta para|falta pra)\b/.test(t)) return ok({ tipo: 'consulta', assunto: 'metas' });
     if (/\b(limite|limites|orcamento|teto)\b/.test(t)) return ok({ tipo: 'consulta', assunto: 'limites' });
     if (/\b(parcelas|parcelado|parcelamentos|parcelada)\b/.test(t)) return ok({ tipo: 'consulta', assunto: 'parcelas' });
-    if (/\b(quem gastou|quem pagou|cada um|dividir|divisao|acerto)\b/.test(t)) return ok({ tipo: 'consulta', assunto: 'pessoas', periodo: per });
+    if (/\b(quem gastou|quem pagou|cada um|dividir|divisao|acerto)\b/.test(t) || quem === 'cada' && /\b(gast|despesa)/.test(t)) return ok({ tipo: 'consulta', assunto: 'pessoas', periodo: per });
     const c = /\b(gast|resumo|pag|foi|quanto|relatorio)/.test(t) ? categoriaPorNome(t.replace(/^(quanto|qual|quais)\b/, ''), ctx, true) : null;
-    if (c && /\b(gast|quanto|foi|total)/.test(t)) return ok({ tipo: 'consulta', assunto: 'categoria', categoria: c, periodo: per });
-    if (/\b(entrou|entraram|recebi|recebemos|receita|receitas|entradas|ganhei|ganhamos)\b/.test(t) && !/\bgast/.test(t)) return ok({ tipo: 'consulta', assunto: 'entradas', periodo: per });
-    if (/^(resumo|relatorio|extrato|balanco|fechamento|gastos)\b/.test(t) || /\b(quanto (que |foi que |a gente |nos |eu |ja )*(gast|recebe)|^(ja |eu |a gente )*(gastei|gastamos) (muito|demais|quanto)|quanto (que )?(saiu|foi gasto)|como (estamos|estao|vai|esta)|onde (foi|esta indo))/.test(t)) return ok({ tipo: 'consulta', assunto: 'resumo', periodo: per });
+    if (c && /\b(gast|quanto|foi|total)/.test(t)) return ok({ tipo: 'consulta', assunto: 'categoria', categoria: c, periodo: per, quem, lista });
+    if (/\b(entrou|entraram|recebi|recebemos|recebeu|ganhou|receita|receitas|entradas|ganhei|ganhamos)\b/.test(t) && !/\bgast/.test(t)) return ok({ tipo: 'consulta', assunto: 'entradas', periodo: per, quem });
+    if (/^((os |as )?(meus|minhas|nossos|nossas) )?(resumo|relatorio|extrato|balanco|fechamento|gastos|despesas)\b/.test(t) || quem && /\b(gast\w+|despesas?)\b/.test(t) || lista && !/\b(mostr\w+|list\w+)\b/.test(t) && /\b(gastos|despesas)\b/.test(t) || /\b(list\w+|mostr\w+)\b.*\b(gastos|despesas|compras)\b/.test(t) || /\b(quanto (que |foi que |a gente |nos |eu |ja )*(gast|recebe)|^(ja |eu |a gente )*(gastei|gastamos) (muito|demais|quanto)|quanto (que )?(saiu|foi gasto)|como (estamos|estao|vai|esta)|onde (foi|esta indo))/.test(t)) return ok({ tipo: 'consulta', assunto: 'resumo', periodo: per, quem, lista });
     if (/\?$/.test(original)) return { acoes: [], certeza: null };
   }
   // negação: "não paguei a luz", "não gastei nada"

@@ -156,6 +156,16 @@ CREATE TRIGGER v_${t}_d AFTER DELETE ON ${t} BEGIN UPDATE casais SET versao=vers
 "UPDATE config SET valor='Dá e Sobra' WHERE chave='produto_nome' AND valor='Assessor a Dois';",
 /* 15: contato deixado na página de venda */
 'ALTER TABLE leads ADD COLUMN email TEXT;',
+/* 16: última pergunta sobre gastos, arquivo pela fila do WhatsApp e a agenda. membro_id vazio: é da família toda */
+`ALTER TABLE membros ADD COLUMN ultima_consulta TEXT;
+ALTER TABLE fila ADD COLUMN arquivo TEXT;
+CREATE TABLE agenda (id INTEGER PRIMARY KEY, casal_id INTEGER NOT NULL REFERENCES casais(id) ON DELETE CASCADE, criado_por INTEGER REFERENCES membros(id) ON DELETE SET NULL, membro_id INTEGER REFERENCES membros(id) ON DELETE CASCADE, titulo TEXT NOT NULL, data TEXT NOT NULL, hora TEXT, fim TEXT, local TEXT, avisos TEXT NOT NULL DEFAULT '[]', feito INTEGER NOT NULL DEFAULT 0, criado TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX i_agenda ON agenda(casal_id, data);
+CREATE TABLE agenda_avisos (id INTEGER PRIMARY KEY, agenda_id INTEGER NOT NULL REFERENCES agenda(id) ON DELETE CASCADE, minutos INTEGER NOT NULL, quando TEXT NOT NULL, enviado INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX i_agenda_avisos ON agenda_avisos(enviado, quando);
+CREATE TRIGGER v_agenda_i AFTER INSERT ON agenda BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
+CREATE TRIGGER v_agenda_u AFTER UPDATE ON agenda BEGIN UPDATE casais SET versao=versao+1 WHERE id=NEW.casal_id; END;
+CREATE TRIGGER v_agenda_d AFTER DELETE ON agenda BEGIN UPDATE casais SET versao=versao+1 WHERE id=OLD.casal_id; END;`,
 ];
 let versao = db.prepare('PRAGMA user_version').get().user_version;
 for (; versao < MIGRACOES.length; versao++) {

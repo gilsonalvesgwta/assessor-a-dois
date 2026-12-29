@@ -1,12 +1,12 @@
 /* Extratos em OFX e CSV, lidos aqui mesmo, sem IA. */
 const { lerNumero } = require('./dinheiro');
 const { reconhecer, semAcento } = require('./categorias');
-const D = require('./datas');
+const D = require('./datas'); const { limparNome } = require('./pessoas');
 const IGNORAR = /\b(saldo|pagamento (de |da )?fatura|pagto fatura|pagamento recebido|aplicacao automatica|resgate automatico)\b/;
 function linha(desc, sinal, valor, data, ctx) {
-  const tipo = sinal < 0 ? 'despesa' : 'receita'; const d = String(desc || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  if (!valor || !D.valida(data) || IGNORAR.test(semAcento(d))) return null;
-  return { tipo, valor, descricao: d || 'Lançamento', categoria: reconhecer(d, tipo, ctx), data, parcelas: 1, particular: false };
+  const tipo = sinal < 0 ? 'despesa' : 'receita'; const cru = String(desc || '').replace(/\s+/g, ' ').trim(); const d = limparNome(cru).slice(0, 60);
+  if (!valor || !D.valida(data) || IGNORAR.test(semAcento(cru))) return null;
+  return { tipo, valor, descricao: d || 'Lançamento', categoria: reconhecer(d, tipo, ctx) || reconhecer(cru, tipo, ctx), data, parcelas: 1, particular: false };
 }
 function lerOFX(txt, ctx) {
   const r = [];

@@ -33,4 +33,9 @@ async function dolar(enviar) {
     registrar('info', 'reparo', `Gasto de US$ 43,01 corrigido de R$ 43,01 para ${fmt(v)}. Mensagem para ${m.nome.split(' ')[0]} na fila do WhatsApp.`); return true;
   } catch (e) { registrar('erro', 'reparo', e.message); return false; } finally { ocupado = false; }
 }
-module.exports = { dolar };
+/* 29/12/2026: nomes de gastos importados que vieram com data, hora e CNPJ */
+function nomes() {
+  const k = 'reparo:nomes-2912'; if (um('SELECT 1 FROM avisos_enviados WHERE chave=?', k)) return false; let r;
+  transacao(() => { r = require('./gastos').limparAntigos(); rodar('INSERT OR IGNORE INTO avisos_enviados(chave) VALUES(?)', k); }); if (r.nomes || r.cats) registrar('info', 'reparo', `Extratos: ${r.nomes} nomes limpos e ${r.cats} gastos tirados de Outros.`); return true;
+}
+module.exports = { dolar, nomes };

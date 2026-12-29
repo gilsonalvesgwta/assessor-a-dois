@@ -128,3 +128,10 @@ O app da Meta tem um webhook só por número/conta. Se for usar o mesmo app do C
 
 ## Testar no computador
 `npm test` roda os testes. `npm run demo` abre um casal de exemplo em http://localhost:3000 (o link de entrada aparece no terminal).
+
+## Gastos por pessoa, relatório em PDF e agenda
+
+- **De quem é o gasto:** `meus gastos`, `gastos da minha esposa` (ou o nome), `nossos gastos`, `detalhe outros`, `lista tudo`. "E da minha esposa?" continua a pergunta anterior. Quando a resposta é de uma pessoa só, ela diz isso e mostra o total dos dois à parte.
+- **Outros:** `aldemir é mercado` tira de Outros e ensina o nome. Nome vindo do extrato perde data, hora e CNPJ.
+- **PDF:** `pdf`, `pdf de novembro`, `pdf dos meus gastos`. Sai pela fila do WhatsApp (`/message/sendMedia` na Evolution, `/media` e `document` na Meta). Se o envio falhar duas vezes, vai o link do painel. Gasto particular aparece só com o valor. Feito em `server/pdf.js` e `server/relatorio.js`, sem biblioteca; as fontes (licença OFL) estão em `server/fontes`.
+- **Agenda:** `consulta no pediatra dia 5 às 14h`, `remarca a consulta para sexta 10h`, `cancela a consulta`, `agenda da semana`. Depois de marcar ou mudar, sempre pergunta do lembrete. Compromisso da família avisa todos; o individual, só a pessoa. Quem mandou `parar avisos` não recebe lembrete marcado por outro, e vê no painel. Não há compromisso que se repete.
